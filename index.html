@@ -225,7 +225,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = '26.02.10-1';
+const APP_VERSION = 'v18-dev.1';
 
 
 // ---------- Master bus ----------
@@ -236,6 +236,38 @@ const DEFAULT_VOICE2 = 'synth_poly';
 // Chromatic note colors (C, C#, D ... B), same in every octave
 const CHROMATIC_COLORS = ['#D13F5C','#E5624A','#E89A50','#E8B84A','#E8DA4E','#9CC84B','#68A65F','#3A8470','#3B5F9E','#5A3ACB','#9B4BB8','#D95FB0'];
 
+// Deterministic stereo impulse response shared by live and offline rendering.
+const buildTrackReverb = (ctx, destination, impulse, amount = 0) => {
+  const input = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+  const convolver = ctx.createConvolver();
+  convolver.buffer = impulse;
+  input.connect(dry); dry.connect(destination);
+  input.connect(convolver); convolver.connect(wet); wet.connect(destination);
+  const setAmount = (value, smooth = false) => {
+    const mix = Math.max(0, Math.min(1, Number(value || 0) / 100));
+    if (smooth) {
+      dry.gain.setTargetAtTime(1 - mix, ctx.currentTime, 0.015);
+      wet.gain.setTargetAtTime(mix, ctx.currentTime, 0.015);
+    } else { dry.gain.value = 1 - mix; wet.gain.value = mix; }
+  };
+  setAmount(amount);
+  return { input, setAmount };
+};
+const buildTrackReverbs = (ctx, master, drums, settings = {}) => {
+  const length = Math.round(ctx.sampleRate * 2);
+  const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+  let seed = 123456789;
+  for (let c = 0; c < 2; c++) {
+    const data = impulse.getChannelData(c);
+    for (let i = 0; i < length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      data[i] = (seed / 2147483648 - 1) * Math.pow(1 - i / length, 3);
+    }
+  }
+  return { 1: buildTrackReverb(ctx, master, impulse, settings.reverb1),
+    2: buildTrackReverb(ctx, master, impulse, settings.reverb2),
+    D: buildTrackReverb(ctx, drums, impulse, settings.reverbD) };
+};
 const buildMasterChain = (ctx) => {
   // Melody bus -> low shelf -> gentle compressor -> makeup -> limiter
   const master = ctx.createGain();
@@ -855,7 +887,7 @@ const MusicSequencer = () => {
     keyRoot: 'C',
     melodyInstrument: 'piano',
     melody2Instrument: DEFAULT_VOICE2,
-    drumKit: 'electronic'
+    drumKit: 'electronic', reverb1: 0, reverb2: 0, reverbD: 0
   });
   
   // Melody Phrases: consecutive-measure selection + clipboard
@@ -1187,6 +1219,12 @@ const MusicSequencer = () => {
   const playbackTimerRef = useRef(null);
   const masterGainRef = useRef(null);
   const drumBusRef = useRef(null);
+  const trackReverbsRef = useRef(null);
+  const reverbSettingsRef = useRef(settings);
+  reverbSettingsRef.current = settings;
+  useEffect(() => {
+    for (const track of [1, 2, 'D']) trackReverbsRef.current?.[track]?.setAmount(settings['reverb' + track], true);
+  }, [settings.reverb1, settings.reverb2, settings.reverbD]);
   const melodyGridContainerRef = useRef(null);
   const drumGridContainerRef = useRef(null);
   // Strips that must always scroll horizontally together with the main grids
@@ -1233,6 +1271,7 @@ const MusicSequencer = () => {
     const chain = buildMasterChain(audioContextRef.current);
     masterGainRef.current = chain.master;
     drumBusRef.current = chain.drumBus;
+    trackReverbsRef.current = buildTrackReverbs(audioContextRef.current, chain.master, chain.drumBus, reverbSettingsRef.current);
     
     // Create a Web Worker for the scheduler timer
     // Workers are NOT throttled when tab loses focus, preventing choppy audio
@@ -1341,7 +1380,7 @@ const MusicSequencer = () => {
       setPianoLoading(true);
       pianoSamplerRef.current = { loading: true };
       const base = "https://tonejs.github.io/audio/salamander/";
-      const files = { 60: "C4.mp3", 63: "Ds4.mp3", 66: "Fs4.mp3", 69: "A4.mp3" };
+      const files = Object.fromEntries([2,3,4,5,6].flatMap(o => ['C','Ds','Fs','A'].map((n,i) => [12*(o+1)+i*3, n+o+'.mp3'])));
       Promise.all(Object.entries(files).map(([midi, f]) =>
         fetch(base + f).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
           .then(ab => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
@@ -1605,7 +1644,7 @@ const MusicSequencer = () => {
     
     const inst = voice === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
     const level = (voice === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1;
-    const dest = destNode || masterGainRef.current;
+    const dest = destNode || trackReverbsRef.current?.[voice]?.input || masterGainRef.current;
     const now = startTime !== null ? startTime : ctx.currentTime;
     const { frequency } = getNoteInfo(noteIndex);
     const volume = (instrumentVolumes[inst] || 0.15) * level;
@@ -2226,7 +2265,7 @@ const MusicSequencer = () => {
     const ctx = ctxOverride || audioContextRef.current;
     if (!ctx) return;
 
-    const baseDest = destNode || drumBusRef.current || masterGainRef.current;
+    const baseDest = destNode || trackReverbsRef.current?.D?.input || drumBusRef.current || masterGainRef.current;
     const now = startTime !== null ? startTime : ctx.currentTime;
     const kit = settings.drumKit;
     const heavyKit = kit === 'electronic2' || kit === 'acoustic2';
@@ -3445,6 +3484,7 @@ const MusicSequencer = () => {
         const chain = buildMasterChain(audioContextRef.current);
         masterGainRef.current = chain.master;
         drumBusRef.current = chain.drumBus;
+    trackReverbsRef.current = buildTrackReverbs(audioContextRef.current, chain.master, chain.drumBus, reverbSettingsRef.current);
       });
     }
     
@@ -4648,11 +4688,12 @@ const MusicSequencer = () => {
     
     try {
       const sampleRate = 44100;
-      const totalDuration = (totalSteps * STEP_DURATION) + 1; // Add 1 second for tail
-      const offlineCtx = new OfflineAudioContext(2, sampleRate * totalDuration, sampleRate);
+      const totalDuration = (totalSteps * STEP_DURATION) + ([settings.reverb1, settings.reverb2, settings.reverbD].some(v => Number(v) > 0) ? 3.3 : 1); // Add 1 second for tail
+      const offlineCtx = new OfflineAudioContext(2, Math.ceil(sampleRate * totalDuration), sampleRate);
       
       // Same bus layout as live playback (melody compressed, drums on their own bus)
-      const { master: masterGain, drumBus: offlineDrumBus } = buildMasterChain(offlineCtx);
+      const { master: offlineMaster, drumBus: offlineDrumBus } = buildMasterChain(offlineCtx);
+      const offlineTracks = buildTrackReverbs(offlineCtx, offlineMaster, offlineDrumBus, settings);
       
       // Schedule all notes
       for (let step = 0; step < totalSteps; step++) {
@@ -4661,6 +4702,7 @@ const MusicSequencer = () => {
         // Melody notes (both voices)
         for (const vn of [1, 2]) {
         if (!voiceAudible(vn)) continue;
+        const masterGain = offlineTracks[vn].input;
         const vGridX = vn === 2 ? voice2Grid : voice1Grid;
         const voiceInst = vn === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
         const voiceLevel = (vn === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1;
@@ -5023,7 +5065,7 @@ const MusicSequencer = () => {
         // Drum notes - rendered with the same drum engine/kits as live playback
         for (let row = 0; row < DRUM_ROWS; row++) {
           if (drumGrid[row][step] && voiceAudible('D')) {
-            playDrumSound(row, offlineDrumBus, stepTime, offlineCtx, masterGain.gain);
+            playDrumSound(row, offlineTracks.D.input, stepTime, offlineCtx, offlineMaster.gain);
           }
         }
       }
@@ -5158,7 +5200,7 @@ const MusicSequencer = () => {
         <h3 className="text-sm font-bold text-gray-800">Drums</h3>
         <select
           value={settings.drumKit}
-          onChange={(e) => setSettings({ ...settings, drumKit: e.target.value })}
+          onChange={(e) => { setSettings({ ...settings, drumKit: e.target.value }); e.currentTarget.blur(); }}
           className="px-1.5 py-0.5 border border-gray-300 rounded text-xs bg-white"
           title="Drum kit"
         >
@@ -5180,6 +5222,7 @@ const MusicSequencer = () => {
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${soloed ? 'bg-sky-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
           title="Solo drums (silences every other track)"
         >S</button>
+        {renderReverb("D")}
         {copiedDrumMeasure && <span className="text-xs font-normal text-green-600">📋 Pattern copied</span>}
         {lastTrack === 'drums' && !collapsed && <span className="text-xs font-semibold px-1.5 py-0.5 rounded text-white" style={{ backgroundColor: accent }}>editing</span>}
       </div>
@@ -5283,6 +5326,16 @@ const MusicSequencer = () => {
     return rows;
   };
   
+  const renderReverb = (track) => (
+    <label className="flex items-center gap-1 text-xs text-gray-600 whitespace-nowrap" title="Track reverb wet/dry mix">
+      <span>Rev</span>
+      <input type="range" min="0" max="100" step="1" value={settings['reverb' + track] || 0}
+        aria-label={track === 'D' ? 'Drums reverb' : 'Voice ' + track + ' reverb'}
+        onChange={e => { const value = Number(e.target.value); setSettings(prev => ({ ...prev, ['reverb' + track]: value })); }}
+        onPointerUp={e => e.currentTarget.blur()} className="tempo-slider w-16" />
+      <span className="w-8 text-right tabular-nums">{settings['reverb' + track] || 0}%</span>
+    </label>
+  );
   const renderVoicePanel = (voiceNo) => {
     const vGrid = voiceNo === 2 ? voice2Grid : voice1Grid;
     const collapsed = voiceNo === 2 ? voice2Collapsed : voice1Collapsed;
@@ -5317,7 +5370,7 @@ const MusicSequencer = () => {
         <h3 className="text-sm font-bold text-gray-800">Voice {voiceNo}</h3>
         <select
           value={inst}
-          onChange={(e) => setSettings({ ...settings, [voiceNo === 2 ? 'melody2Instrument' : 'melodyInstrument']: e.target.value })}
+          onChange={(e) => { setSettings({ ...settings, [voiceNo === 2 ? 'melody2Instrument' : 'melodyInstrument']: e.target.value }); e.currentTarget.blur(); }}
           className="px-1.5 py-0.5 border border-gray-300 rounded text-xs bg-white"
           title={`Voice ${voiceNo} instrument`}
         >
@@ -5333,6 +5386,7 @@ const MusicSequencer = () => {
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${soloed ? 'bg-sky-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
           title="Solo this voice"
         >S</button>
+        {renderReverb(voiceNo)}
         {!collapsed && settings.scale !== 'chromatic' && (
           <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded">
             {settings.keyRoot.split('/')[0]} {settings.scale.charAt(0).toUpperCase() + settings.scale.slice(1)}
