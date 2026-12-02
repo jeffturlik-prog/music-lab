@@ -786,52 +786,64 @@ const playExtraDrum = (ctx, kit, idx, dest, now) => {
 
 // ---- Selection movement helpers (arrow keys + drag) ----
 // Moves every selected melody note by (dCol, dRow). Returns null when any note would leave the grid.
-const moveMelodySelection = (grid, sel, dCol, dRow, totalSteps) => {
-  const rows = grid.length;
-  const notes = [];
-  sel.forEach(k => {
-    const [r, c] = k.split('-').map(Number);
-    const cell = grid[r] && grid[r][c];
-    if (cell && cell.start) notes.push({ r, c, len: cell.length, cell });
+const moveMelodySelection = (grid, sel, dCol, dRow, totalSteps, resolution=4, free=false) => {
+  const notes=[];
+  sel.forEach(k=>{const [r,c]=k.split('-').map(Number),cell=grid[r]?.[c];if(cell?.start)notes.push({r,c,cell});});
+  if(!notes.length)return null;
+  const targets=notes.map(n=>{
+    const start=n.c+(n.cell.offsetBeats||0)*resolution+dCol;
+    const nc=free?Math.floor(start+1e-8):n.c+dCol;
+    const off=free?Math.max(0,start-nc):0;
+    const dur=n.cell.durationBeats!=null?n.cell.durationBeats*resolution:n.cell.length;
+    const len=free?Math.max(1,Math.ceil(off+dur-1e-8)):n.cell.length;
+    return {...n,nr:n.r+dRow,nc,off,dur,len};
   });
-  if (!notes.length) return null;
-  for (const n of notes) {
-    const nr = n.r + dRow, nc = n.c + dCol;
-    if (nr < 0 || nr >= rows || nc < 0 || nc + n.len > totalSteps) return null;
+  if(targets.some(n=>n.nr<0||n.nr>=grid.length||n.nc<0||n.nc+n.len>totalSteps))return null;
+  const occupied=new Set();
+  for(const n of targets)for(let c=n.nc;c<n.nc+n.len;c++){
+    const k=n.nr+':'+c;if(occupied.has(k))return null;occupied.add(k);
   }
-  const g = grid.map(r => [...r]);
-  notes.forEach(n => { for (let i = 0; i < n.len; i++) g[n.r][n.c + i] = null; });
-  const newSel = new Set();
-  notes.forEach(n => {
-    const nr = n.r + dRow, nc = n.c + dCol;
-    for (let c = nc; c < nc + n.len; c++) { // a moved note replaces any unselected note it lands on
-      if (g[nr][c]) {
-        let st = c;
-        while (st > 0 && g[nr][st] && !g[nr][st].start) st--;
-        const L = g[nr][st] ? g[nr][st].length : 1;
-        for (let i = 0; i < L && st + i < totalSteps; i++) g[nr][st + i] = null;
-      }
+  const g=grid.map(row=>row.slice());
+  for(const n of notes)for(let i=0;i<n.cell.length;i++)g[n.r][n.c+i]=null;
+  const newSel=new Set();
+  for(const n of targets){
+    for(let c=n.nc;c<n.nc+n.len;c++)if(g[n.nr][c]){
+      let st=c;while(st>0&&g[n.nr][st]&&!g[n.nr][st].start)st--;
+      const length=g[n.nr][st]?.length||1;
+      for(let i=0;i<length&&st+i<totalSteps;i++)g[n.nr][st+i]=null;
     }
-    g[nr][nc] = { ...n.cell, length: n.len, start: true };
-    for (let i = 1; i < n.len; i++) g[nr][nc + i] = { length: n.len, start: false };
-    newSel.add(`${nr}-${nc}`);
-  });
-  return { grid: g, sel: newSel };
-};
-const moveDrumSelection = (grid, sel, dCol, dRow, totalSteps) => {
-  const rows = grid.length;
-  const hits = [];
-  sel.forEach(k => { const [r, c] = k.split('-').map(Number); if (grid[r] && grid[r][c]) hits.push({ r, c, cell:grid[r][c] }); });
-  if (!hits.length) return null;
-  for (const h of hits) {
-    const nr = h.r + dRow, nc = h.c + dCol;
-    if (nr < 0 || nr >= rows || nc < 0 || nc >= totalSteps) return null;
+    g[n.nr][n.nc]=free?{...n.cell,free:true,offsetBeats:n.off/resolution,durationBeats:n.dur/resolution,length:n.len,start:true}:{...n.cell,length:n.len,start:true};
+    for(let i=1;i<n.len;i++)g[n.nr][n.nc+i]={length:n.len,start:false};
+    newSel.add(n.nr+'-'+n.nc);
   }
-  const g = grid.map(r => [...r]);
-  hits.forEach(h => { g[h.r][h.c] = false; });
-  const newSel = new Set();
-  hits.forEach(h => { g[h.r + dRow][h.c + dCol] = h.cell; newSel.add(`${h.r + dRow}-${h.c + dCol}`); });
-  return { grid: g, sel: newSel };
+  return {grid:g,sel:newSel};
+};
+const moveDrumSelection = (grid,sel,dCol,dRow,totalSteps,resolution=4,free=false)=>{
+  const hits=[];
+  sel.forEach(k=>{const [r,c]=k.split('-').map(Number);if(grid[r]?.[c])hits.push({r,c,cell:grid[r][c]});});
+  if(!hits.length)return null;
+  const targets=hits.map(h=>{
+    const pos=h.c+(h.cell.offsetBeats||0)*resolution+dCol;
+    const nc=free?Math.floor(pos+1e-8):h.c+dCol;
+    return {...h,nr:h.r+dRow,nc,off:Math.max(0,pos-nc)/resolution};
+  });
+  if(targets.some(h=>h.nr<0||h.nr>=grid.length||h.nc<0||h.nc>=totalSteps))return null;
+  const g=grid.map(r=>r.slice()),newSel=new Set();
+  hits.forEach(h=>g[h.r][h.c]=false);
+  for(const h of targets){
+    const key=h.nr+'-'+h.nc;if(newSel.has(key))return null;
+    g[h.nr][h.nc]=free?{...(typeof h.cell==='object'?h.cell:{}),free:true,offsetBeats:h.off,velocity:h.cell.velocity||100}:h.cell;
+    newSel.add(key);
+  }
+  return {grid:g,sel:newSel};
+};
+const fractionalCellFill=(row,col,res,color,background)=>{
+  const cell=row[col];if(!cell)return background;
+  let start=col;while(start>0&&row[start]&&!row[start].start)start--;
+  const first=row[start];if(!first?.free)return color;
+  const a=Math.max(0,Math.min(1,start+(first.offsetBeats||0)*res-col));
+  const b=Math.max(0,Math.min(1,start+((first.offsetBeats||0)+(first.durationBeats||first.length/res))*res-col));
+  return 'linear-gradient(to right,'+background+' 0% '+a*100+'%,'+color+' '+a*100+'% '+b*100+'%,'+background+' '+b*100+'% 100%)';
 };
 
 const playAggressiveDrum = (ctx, kit, drumIndex, dest, now) => {
@@ -2626,7 +2638,7 @@ const MusicSequencer = () => {
       if (selectedMelodyNotes.has(`${row}-${st}`)) {
         e.preventDefault();
         e.stopPropagation();
-        moveDragRef.current = { kind: 'melody', anchor: { row, col }, baseGrid: melodyGrid, baseSel: new Set(selectedMelodyNotes), dRow: 0, dCol: 0, result: null };
+        moveDragRef.current = { kind: 'melody', anchor: { row, col }, baseGrid: melodyGrid, baseSel: new Set(selectedMelodyNotes), dRow: 0, dCol: 0, result: null, x:e.clientX, free:midiMode[activeVoiceRef.current]==='free' };
         playMelodyNote(MELODY_ROWS - 1 - row, 0.25, null, null, activeVoiceRef.current);
         return;
       }
@@ -2693,9 +2705,9 @@ const MusicSequencer = () => {
     // Dragging the selected notes
     const md = moveDragRef.current;
     if (md && md.kind === 'melody') {
-      const dRow = row - md.anchor.row, dCol = col - md.anchor.col;
+      const dRow = row - md.anchor.row, dCol = md.free ? (e.clientX-md.x)/(14*zoom) : col - md.anchor.col;
       if (dRow === md.dRow && dCol === md.dCol) return;
-      const res = moveMelodySelection(md.baseGrid, md.baseSel, dCol, dRow, totalSteps);
+      const res = moveMelodySelection(md.baseGrid, md.baseSel, dCol, dRow, totalSteps,gridSubdivision,md.free);
       if (!res) return; // would leave the grid: hold the last valid position
       if (dRow !== md.dRow) playMelodyNote(MELODY_ROWS - 1 - row, 0.2, null, null, activeVoiceRef.current);
       md.dRow = dRow; md.dCol = dCol; md.result = res;
@@ -3101,7 +3113,7 @@ const MusicSequencer = () => {
       const dCol = horiz ? sign * amount : 0;
       const dRow = horiz ? 0 : sign * amount;
       if (selectedMelodyNotes.size > 0) {
-        const res = moveMelodySelection(melodyGrid, selectedMelodyNotes, dCol, dRow, totalSteps);
+        const res = moveMelodySelection(melodyGrid, selectedMelodyNotes, horiz&&midiMode[activeVoiceRef.current]==='free'?dCol/8:dCol, dRow, totalSteps,gridSubdivision,midiMode[activeVoiceRef.current]==='free');
         if (res) {
           setMelodyGrid(res.grid);
           saveToHistory(res.grid, drumGrid);
@@ -3112,7 +3124,7 @@ const MusicSequencer = () => {
           }
         }
       } else {
-        const res = moveDrumSelection(drumGrid, selectedDrumNotes, dCol, dRow, totalSteps);
+        const res = moveDrumSelection(drumGrid, selectedDrumNotes, horiz&&midiMode.D==='free'?dCol/8:dCol, dRow, totalSteps,gridSubdivision,midiMode.D==='free');
         if (res) {
           setDrumGrid(res.grid);
           saveToHistory(melodyGrid, res.grid);
@@ -3145,7 +3157,7 @@ const MusicSequencer = () => {
         setter(v=>Math.max(0.1,Math.min(4,v+(e.key==='-'||e.key==='_'?-0.1:0.1))));return;
       }
     }
-  }, [isPlaying, selectedMelodyNotes, selectedDrumNotes, melodyGrid, drumGrid, totalSteps, gridSubdivision, playMelodyNote, clearSelection, saveToHistory, handleUndo, handleRedo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isPlaying, selectedMelodyNotes, selectedDrumNotes, melodyGrid, drumGrid, totalSteps, gridSubdivision, playMelodyNote, clearSelection, saveToHistory, handleUndo, handleRedo,midiMode,zoom]); // eslint-disable-line react-hooks/exhaustive-deps
   
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
@@ -3182,7 +3194,7 @@ const MusicSequencer = () => {
     if (selectedDrumNotes.has(`${row}-${col}`)) {
       e.preventDefault();
       e.stopPropagation();
-      moveDragRef.current = { kind: 'drum', anchor: { row, col }, baseGrid: drumGrid, baseSel: new Set(selectedDrumNotes), dRow: 0, dCol: 0, result: null };
+      moveDragRef.current = { kind: 'drum', anchor: { row, col }, baseGrid: drumGrid, baseSel: new Set(selectedDrumNotes), dRow: 0, dCol: 0, result: null, x:e.clientX, free:midiMode.D==='free' };
       playDrumSound(row);
       return;
     }
@@ -3214,12 +3226,12 @@ const MusicSequencer = () => {
     setDrumDragValue(newValue);
   };
   
-  const handleDrumMouseEnter = (row, col) => {
+  const handleDrumMouseEnter = (row, col,e) => {
     const md = moveDragRef.current;
     if (md && md.kind === 'drum') {
-      const dRow = row - md.anchor.row, dCol = col - md.anchor.col;
+      const dRow = row - md.anchor.row, dCol = md.free ? (e.clientX-md.x)/(14*zoom) : col - md.anchor.col;
       if (dRow === md.dRow && dCol === md.dCol) return;
-      const res = moveDrumSelection(md.baseGrid, md.baseSel, dCol, dRow, totalSteps);
+      const res = moveDrumSelection(md.baseGrid, md.baseSel, dCol, dRow, totalSteps,gridSubdivision,md.free);
       if (!res) return;
       if (dRow !== md.dRow) playDrumSound(row);
       md.dRow = dRow; md.dCol = dCol; md.result = res;
@@ -5470,7 +5482,7 @@ const MusicSequencer = () => {
       const cellW = 14 * zoom;
       const LANE_H = 36;
       const hits = [];
-      drumGrid.forEach((row, r) => row.forEach((on, c) => { if (on) hits.push({ r, c }); }));
+      drumGrid.forEach((row, r) => row.forEach((on, c) => { if (on) hits.push({ r, c:c+(on.offsetBeats||0)*gridSubdivision }); }));
       const stepsPerMeas = beatsPerMeasure * gridSubdivision;
       return (
         <div {...wrapProps}>
@@ -5530,7 +5542,7 @@ const MusicSequencer = () => {
                           <div
                             key={colIndex}
                             onMouseDown={(e) => handleDrumMouseDown(rowIndex, colIndex, e)}
-                            onMouseEnter={() => handleDrumMouseEnter(rowIndex, colIndex)}
+                            onMouseMove={e => handleDrumMouseEnter(rowIndex, colIndex,e)}
                             className={`
                               drum-row flex-shrink-0 cursor-pointer transition-all border-b border-b-gray-200 select-none
                               ${isSelectedForDelete ? 'bg-red-500 hover:bg-red-600' :
@@ -5538,7 +5550,7 @@ const MusicSequencer = () => {
                               ${isActive ? 'ring-2 ring-yellow-400 ring-inset' : ''}
                               ${isMeasureEnd ? 'border-r-2 border-r-gray-500' : isBeatEnd ? 'border-r border-r-gray-300' : 'border-r border-r-gray-100'}
                             `}
-                            style={{ width: `${14 * zoom}px`, ...(isSelectedForDelete ? { backgroundColor: '#1d4ed8', boxShadow: 'inset 0 0 0 2px #bfdbfe' } : (!isPlaying && colIndex === cursorStep) ? { boxShadow: 'inset 2px 0 0 #0ea5e9' } : {}) }}
+                            style={{ width: `${14 * zoom}px`, ...(isOn?.free?{background:'linear-gradient(to right, white '+Math.min(100,(isOn.offsetBeats||0)*gridSubdivision*100)+'%, '+(isSelectedForDelete?'#1d4ed8':'#f97316')+' 0%)'}:{}), ...(isSelectedForDelete ? { backgroundColor: '#1d4ed8', boxShadow: 'inset 0 0 0 2px #bfdbfe' } : (!isPlaying && colIndex === cursorStep) ? { boxShadow: 'inset 2px 0 0 #0ea5e9' } : {}) }}
                           />
                         );
                       })}
@@ -5661,7 +5673,7 @@ const MusicSequencer = () => {
         const rowArr = vGrid[r];
         for (let c = 0; c < rowArr.length; c++) {
           const cell = rowArr[c];
-          if (cell && cell.start) { bars.push({ r, c, len: cell.length }); if (r < minRow) minRow = r; if (r > maxRow) maxRow = r; }
+          if (cell && cell.start) { bars.push({ r, c:c+(cell.offsetBeats||0)*gridSubdivision, len:cell.durationBeats!=null?cell.durationBeats*gridSubdivision:cell.length }); if (r < minRow) minRow = r; if (r > maxRow) maxRow = r; }
         }
       }
       const span = Math.max(maxRow - minRow, 11);
@@ -5789,7 +5801,7 @@ const MusicSequencer = () => {
                               `}
                               style={{ 
                                 width: `${14 * zoom}px`,
-                                backgroundColor: isSelectedForDelete ? '#1d4ed8' : (!cell && !isDragPreview) ? (noteInfo.noteName.includes('#') ? '#f9fafb' : '#ffffff') : (cell && !isDragPreview ? CHROMATIC_COLORS[noteInfo.noteInOctave] : undefined),
+                                background: cell&&!isDragPreview?fractionalCellFill(row,colIndex,gridSubdivision,isSelectedForDelete?'#1d4ed8':CHROMATIC_COLORS[noteInfo.noteInOctave],noteInfo.noteName.includes('#')?'#f9fafb':'#fff'):(!isDragPreview?(noteInfo.noteName.includes('#')?'#f9fafb':'#fff'):undefined),
                                 opacity: isSelectedForDelete ? 1 : !cell ? (!inScale ? 0.3 : 1) : (!inScale ? 0.6 : 1),
                                 ...(vOct.has(rowIndex) ? { borderBottom: OCTAVE_LINE } : {}),
                                 ...(isSelectedForDelete ? { boxShadow: 'inset 0 0 0 2px #bfdbfe' } : (!isPlaying && colIndex === cursorStep) ? { boxShadow: 'inset 2px 0 0 #0ea5e9' } : {}),
