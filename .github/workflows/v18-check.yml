@@ -1,7 +1,7 @@
-name: Validate and package v18
+name: Validate and package v19
 on:
   push:
-    branches: [v18-development]
+    branches: [v19-development]
   workflow_dispatch:
 permissions:
   contents: write
@@ -53,11 +53,11 @@ jobs:
           git add samples/
           if ! git diff --cached --quiet; then
             git commit -m "Add validated Free Wave Samples audio assets"
-            git push origin HEAD:v18-development
+            git push origin HEAD:v19-development
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: v18-site
+          name: v19-site
           path: |
             index.html
             samples/

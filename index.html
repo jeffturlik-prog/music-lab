@@ -225,7 +225,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = 'v18-preview.1';
+const APP_VERSION = 'v19-preview.2';
 
 
 // ---------- Master bus ----------
@@ -237,7 +237,7 @@ const DEFAULT_VOICE2 = 'synth_poly';
 const CHROMATIC_COLORS = ['#D13F5C','#E5624A','#E89A50','#E8B84A','#E8DA4E','#9CC84B','#68A65F','#3A8470','#3B5F9E','#5A3ACB','#9B4BB8','#D95FB0'];
 
 // Deterministic stereo impulse response shared by live and offline rendering.
-const SAMPLE_CATALOG = [{"id":"fws_flute","label":"Flute · Roland U-110","group":"Winds","page":"roland-u-110-flute-c4","midi":60},{"id":"fws_cello","label":"Cello · Roland SC-88","group":"Strings","page":"roland-sc-88-cello-c3","midi":48},{"id":"fws_contrabass","label":"Contrabass · Roland SC-88","group":"Strings","page":"roland-sc-88-contrabass-c2","midi":36},{"id":"fws_pizzicato","label":"Pizzicato strings · Roland JV-2080","group":"Strings","page":"roland-jv-2080-pizzicatostr-c5","midi":72},{"id":"fws_horn","label":"French horn · Roland SC-88","group":"Brass","page":"roland-sc-88-french-horn-c4","midi":60},{"id":"fws_mutedtrumpet","label":"Muted trumpet · Roland SC-88","group":"Brass","page":"roland-sc-88-muted-trumpet-c5","midi":72},{"id":"fws_trumpet","label":"Soft trumpet · Roland U-110","group":"Brass","page":"roland-u-110-soft-trumpet-c4","midi":60},{"id":"fws_marimba","label":"Marimba · Roland SC-88","group":"Mallets","page":"roland-sc-88-marimba-c4","midi":60},{"id":"fws_shamisen","label":"Shamisen · Roland SC-88","group":"World","page":"roland-sc-88-shamisen-c4","midi":60},{"id":"fws_choir","label":"Choir · Roland U-110","group":"Vocal","page":"roland-u-110-choir-c4","midi":60},{"id":"fws_oboe","label":"Sweet oboe · Korg 01/W","group":"Winds","page":"korg-01w-sweet-oboe-c4","midi":60},{"id":"fws_ocarina","label":"Ocarina · Yamaha TG100","group":"World","page":"yamaha-tg100-ocarina-c5","midi":72},{"id":"fws_ep","label":"Electric piano · Yamaha FS1r","group":"Keyboards","page":"yamaha-fs1r-ep-wide-c4","midi":60},{"id":"fws_pipeorgan","label":"Pipe organ · Korg DW-8000","group":"Keyboards","page":"korg-dw-8000-pipe-organ-c3","midi":48},{"id":"fws_harpsichord","label":"Harpsichord · Roland D-20","group":"Keyboards","page":"roland-d-20-rich-harpsichord-c4","midi":60},{"id":"fws_clav","label":"Clav · Roland D-20","group":"Keyboards","page":"roland-d-20-funky-clav-c3","midi":48}];
+const SAMPLE_CATALOG = [{"id":"fws_flute","label":"Flute · Roland U-110","group":"Winds","page":"roland-u-110-flute-c4","midi":60},{"id":"fws_cello","label":"Cello · Roland SC-88","group":"Strings","page":"roland-sc-88-cello-c3","midi":48},{"id":"fws_contrabass","label":"Contrabass · Roland SC-88","group":"Strings","page":"roland-sc-88-contrabass-c2","midi":36},{"id":"fws_pizzicato","label":"Pizzicato strings · Roland JV-2080","group":"Strings","page":"roland-jv-2080-pizzicatostr-c5","midi":72},{"id":"fws_horn","label":"French horn · Roland SC-88","group":"Brass","page":"roland-sc-88-french-horn-c4","midi":60},{"id":"fws_mutedtrumpet","label":"Muted trumpet · Roland SC-88","group":"Brass","page":"roland-sc-88-muted-trumpet-c5","midi":72},{"id":"fws_trumpet","label":"Soft trumpet · Roland U-110","group":"Brass","page":"roland-u-110-soft-trumpet-c4","midi":60},{"id":"fws_marimba","label":"Marimba · Roland SC-88","group":"Mallets","page":"roland-sc-88-marimba-c4","midi":60},{"id":"fws_shamisen","label":"Shamisen · Roland SC-88","group":"World","page":"roland-sc-88-shamisen-c4","midi":60},{"id":"fws_choir","label":"Choir · Roland U-110","group":"Vocal","page":"roland-u-110-choir-c4","midi":60},{"id":"fws_oboe","label":"Sweet oboe · Korg 01/W","group":"Winds","page":"korg-01w-sweet-oboe-c4","midi":60},{"id":"fws_ocarina","label":"Ocarina · Yamaha TG100","group":"World","page":"yamaha-tg100-ocarina-c5","midi":72},{"id":"fws_ep","label":"Electric piano · Yamaha FS1r","group":"Keyboards","page":"yamaha-fs1r-ep-wide-c4","midi":60},{"id":"fws_pipeorgan","label":"Pipe organ · Korg DW-8000","group":"Keyboards","page":"korg-dw-8000-pipe-organ-c3","midi":48},{"id":"fws_harpsichord","label":"Harpsichord · Roland D-20","group":"Keyboards","page":"roland-d-20-rich-harpsichord-c4","midi":60},{"id":"fws_clav","label":"Clav · Roland D-20","group":"Keyboards","page":"roland-d-20-funky-clav-c3","midi":48},{"id":"fws_woodblock","label":"Woodblock","group":"Percussion","page":"roland-sc-88-wood-block","midi":60},{"id":"fws_claves","label":"Claves","group":"Percussion","page":"roland-sc-88-claves","midi":60},{"id":"fws_cowbell","label":"Cowbell","group":"Percussion","page":"roland-sc-88-cowbell","midi":60},{"id":"fws_tambourine","label":"Tambourine","group":"Percussion","page":"roland-sc-88-tambourine","midi":60},{"id":"fws_triangle","label":"Triangle Percussion","group":"Percussion","page":"triangle-open","midi":60}];
 const SAMPLED_INSTRUMENTS = Object.fromEntries(SAMPLE_CATALOG.map(x => [x.id,x]));
 // Trim leading silence without changing the original buffer or the sample pitch.
 const sampleStart = (buffer) => {
@@ -290,18 +290,25 @@ const playPianoBuffer = (ctx, buffers, frequency, now, duration, dest, level) =>
 
   return true;
 };
-const buildTrackReverb = (ctx, destination, impulse, amount = 0) => {
+const buildTrackReverb = (ctx, destination, impulse, amount = 0, highpass = 0) => {
   const input = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
   const convolver = ctx.createConvolver();
   convolver.buffer = impulse;
   input.connect(dry); dry.connect(destination);
-  input.connect(convolver); convolver.connect(wet); wet.connect(destination);
+  input.connect(convolver);
+  if (highpass) {
+    const filter=ctx.createBiquadFilter(); filter.type='highpass'; filter.frequency.value=highpass; filter.Q.value=0.707;
+    convolver.connect(filter); filter.connect(wet);
+  } else convolver.connect(wet);
+  wet.connect(destination);
   const setAmount = (value, smooth = false) => {
     const mix = Math.max(0, Math.min(1, Number(value || 0) / 100));
+    const wetLevel = 0.65 * mix;
+    const dryLevel = Math.sqrt(1 - wetLevel * wetLevel * 0.65);
     if (smooth) {
-      dry.gain.setTargetAtTime(1 - mix, ctx.currentTime, 0.015);
-      wet.gain.setTargetAtTime(mix, ctx.currentTime, 0.015);
-    } else { dry.gain.value = 1 - mix; wet.gain.value = mix; }
+      dry.gain.setTargetAtTime(dryLevel, ctx.currentTime, 0.015);
+      wet.gain.setTargetAtTime(wetLevel, ctx.currentTime, 0.015);
+    } else { dry.gain.value = dryLevel; wet.gain.value = wetLevel; }
   };
   setAmount(amount);
   return { input, setAmount };
@@ -319,7 +326,7 @@ const buildTrackReverbs = (ctx, master, drums, settings = {}) => {
   }
   return { 1: buildTrackReverb(ctx, master, impulse, settings.reverb1),
     2: buildTrackReverb(ctx, master, impulse, settings.reverb2),
-    D: buildTrackReverb(ctx, drums, impulse, settings.reverbD) };
+    D: buildTrackReverb(ctx, drums, impulse, settings.reverbD, 400) };
 };
 const buildMasterChain = (ctx) => {
   // Melody bus -> low shelf -> gentle compressor -> makeup -> limiter
@@ -785,7 +792,7 @@ const moveMelodySelection = (grid, sel, dCol, dRow, totalSteps) => {
   sel.forEach(k => {
     const [r, c] = k.split('-').map(Number);
     const cell = grid[r] && grid[r][c];
-    if (cell && cell.start) notes.push({ r, c, len: cell.length });
+    if (cell && cell.start) notes.push({ r, c, len: cell.length, cell });
   });
   if (!notes.length) return null;
   for (const n of notes) {
@@ -805,7 +812,7 @@ const moveMelodySelection = (grid, sel, dCol, dRow, totalSteps) => {
         for (let i = 0; i < L && st + i < totalSteps; i++) g[nr][st + i] = null;
       }
     }
-    g[nr][nc] = { length: n.len, start: true };
+    g[nr][nc] = { ...n.cell, length: n.len, start: true };
     for (let i = 1; i < n.len; i++) g[nr][nc + i] = { length: n.len, start: false };
     newSel.add(`${nr}-${nc}`);
   });
@@ -814,7 +821,7 @@ const moveMelodySelection = (grid, sel, dCol, dRow, totalSteps) => {
 const moveDrumSelection = (grid, sel, dCol, dRow, totalSteps) => {
   const rows = grid.length;
   const hits = [];
-  sel.forEach(k => { const [r, c] = k.split('-').map(Number); if (grid[r] && grid[r][c]) hits.push({ r, c }); });
+  sel.forEach(k => { const [r, c] = k.split('-').map(Number); if (grid[r] && grid[r][c]) hits.push({ r, c, cell:grid[r][c] }); });
   if (!hits.length) return null;
   for (const h of hits) {
     const nr = h.r + dRow, nc = h.c + dCol;
@@ -823,7 +830,7 @@ const moveDrumSelection = (grid, sel, dCol, dRow, totalSteps) => {
   const g = grid.map(r => [...r]);
   hits.forEach(h => { g[h.r][h.c] = false; });
   const newSel = new Set();
-  hits.forEach(h => { g[h.r + dRow][h.c + dCol] = true; newSel.add(`${h.r + dRow}-${h.c + dCol}`); });
+  hits.forEach(h => { g[h.r + dRow][h.c + dCol] = h.cell; newSel.add(`${h.r + dRow}-${h.c + dCol}`); });
   return { grid: g, sel: newSel };
 };
 
@@ -1016,12 +1023,14 @@ const MusicSequencer = () => {
     grid.forEach((row, r) => {
       row.forEach((cell, c) => {
         if (cell && cell.start) {
-          const nc = Math.round(c * ratio);
-          if (nc >= newCols) return;
-          const nl = Math.max(1, Math.min(Math.round(cell.length * ratio), newCols - nc));
+          const pos=(c/fromRes+(cell.offsetBeats||0))*toRes;
+          const nc=cell.free?Math.floor(pos+1e-8):Math.round(c*ratio);
+          if(nc>=newCols)return;
+          const off=cell.free?Math.max(0,(pos-nc)/toRes):0;
+          const nl=Math.max(1,Math.min(cell.free?Math.ceil((off+(cell.durationBeats||cell.length/fromRes))*toRes):Math.round(cell.length*ratio),newCols-nc));
           for (let i = 0; i < nl; i++) {
             if (i > 0 && out[r][nc + i]) break;
-            out[r][nc + i] = { length: nl, start: i === 0 };
+            out[r][nc + i] = i===0?{...cell,offsetBeats:off,length:nl,start:true}:{length:nl,start:false};
           }
         }
       });
@@ -1036,8 +1045,9 @@ const MusicSequencer = () => {
     grid.forEach((row, r) => {
       row.forEach((on, c) => {
         if (on) {
-          const nc = Math.round(c * ratio);
-          if (nc < newCols) out[r][nc] = true;
+          const pos=(c/fromRes+(on.offsetBeats||0))*toRes;
+          const nc=on.free?Math.floor(pos+1e-8):Math.round(c*ratio);
+          if(nc<newCols)out[r][nc]=typeof on==='object'?{...on,offsetBeats:on.free?Math.max(0,(pos-nc)/toRes):0}:true;
         }
       });
     });
@@ -1267,10 +1277,32 @@ const MusicSequencer = () => {
     Array(DRUM_ROWS).fill(null).map(() => Array(totalSteps).fill(false))
   );
   
+  const drumGridRef = useRef(drumGrid); drumGridRef.current=drumGrid;
+  const [midiArm,setMidiArm]=useState(null);
+  const midiArmRef=useRef(null);
+  const [midiMode,setMidiMode]=useState({1:'grid',2:'grid',D:'grid'});
+  const [midiStatus,setMidiStatus]=useState('MIDI off');
+  const midiAccessRef=useRef(null), midiEventRef=useRef(null), midiHeldRef=useRef(new Map());
+  const midiClockRef=useRef(null), midiFinishRef=useRef(null);
   // Playback state
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const stepQueueRef = useRef([]);
+  const playbackBusesRef = useRef(null);
+  const transportTokenRef = useRef(0);
+  const silencePlayback = () => {
+    isPlayingRef.current = false;
+    const ctx = audioContextRef.current;
+    if (ctx && playbackBusesRef.current) {
+      for (const bus of Object.values(playbackBusesRef.current)) {
+        bus.gain.cancelScheduledValues(ctx.currentTime);
+        bus.gain.setValueAtTime(0, ctx.currentTime);
+        bus.disconnect();
+      }
+      playbackBusesRef.current = null;
+    }
+    stepQueueRef.current = [];
+  };
   
   // Loop state
   const [loopEnabled, setLoopEnabled] = useState(false);
@@ -1575,7 +1607,7 @@ const MusicSequencer = () => {
             const fittingLength = Math.min(noteLength, availableSpace);
             
             if (fittingLength > 0) {
-              newGrid[row][col] = { length: fittingLength, start: true };
+              newGrid[row][col] = { ...cell, length: fittingLength, start: true };
               for (let i = 1; i < fittingLength; i++) {
                 if (col + i < totalSteps) {
                   newGrid[row][col + i] = { length: fittingLength, start: false };
@@ -1723,12 +1755,12 @@ const MusicSequencer = () => {
   // Synth definitions using Web Audio API (reliable, no external dependencies)
   // All synths have sharper attacks for more punch
   // Modified to accept optional startTime for accurate scheduling
-  const playMelodyNote = useCallback((noteIndex, duration = 0.3, destNode = null, startTime = null, voice = 1) => {
+  const playMelodyNote = useCallback((noteIndex, duration = 0.3, destNode = null, startTime = null, voice = 1, velocity = 1) => {
     const ctx = audioContextRef.current;
     if (!ctx) return;
     
     const inst = voice === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
-    const level = (voice === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1;
+    const level = ((voice === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1) * velocity;
     const dest = destNode || trackReverbsRef.current?.[voice]?.input || masterGainRef.current;
     const now = startTime !== null ? startTime : ctx.currentTime;
     const { frequency } = getNoteInfo(noteIndex);
@@ -2303,7 +2335,7 @@ const MusicSequencer = () => {
     }
   }, [settings.melodyInstrument, settings.melody2Instrument, samplesLoaded, pianoReady, offlineMode]);
   
-  const playDrumSound = useCallback((drumIndex, destNode = null, startTime = null, ctxOverride = null, duckParam = null) => {
+  const playDrumSound = useCallback((drumIndex, destNode = null, startTime = null, ctxOverride = null, duckParam = null, velocity = 1) => {
     const ctx = ctxOverride || audioContextRef.current;
     if (!ctx) return;
 
@@ -2318,7 +2350,7 @@ const MusicSequencer = () => {
     const trim = (extraKit ? (kit === 'latin' ? [0.7, 0.7, 0.7] : kit === 'tr808' ? [0.55, 0.65, 1.5] : [0.9, 0.95, 1.1]) : heavyKit ? [0.85, 0.8, 1.1] : [0.62, 0.9, 1.35])[drumIndex] ?? 1;
     const mixLevel = [mixerRef.current.kick, mixerRef.current.snare, mixerRef.current.hihat][drumIndex] ?? 1;
     const dest = ctx.createGain();
-    dest.gain.value = mixLevel * trim;
+    dest.gain.value = mixLevel * trim * velocity;
     dest.connect(baseDest);
     
     // Drum clarity: dip the melody bus for an instant on each hit (like a sidechain), so the
@@ -2536,6 +2568,9 @@ const MusicSequencer = () => {
   // Drum measure management
   const [copiedDrumMeasure, setCopiedDrumMeasure] = useState(null);
   const [showDrumMeasures, setShowDrumMeasures] = useState(false);
+  const [voicePatterns, setVoicePatterns] = useState({1:false,2:false});
+  const [voicePatternClip, setVoicePatternClip] = useState({});
+  const voicePattern1Ref = useRef(null), voicePattern2Ref = useRef(null);
   
   // Melody grid resizable height
   const [melodyHeight, setMelodyHeight] = useState(450);
@@ -2884,12 +2919,12 @@ const MusicSequencer = () => {
         selectedMelodyNotes.forEach(k => {
           const [r, c] = k.split('-').map(Number);
           const cell = melodyGrid[r] && melodyGrid[r][c];
-          if (cell && cell.start) items.push({ row: r, col: c, length: cell.length });
+          if (cell && cell.start) items.push({ row: r, col: c, length: cell.length, cell });
         });
         if (!items.length) return null;
         const minCol = Math.min(...items.map(i => i.col));
         const maxEnd = Math.max(...items.map(i => i.col + i.length));
-        return { kind: 'melody', minCol, span: maxEnd - minCol, items: items.map(i => ({ row: i.row, dc: i.col - minCol, length: i.length })) };
+        return { kind: 'melody', minCol, span: maxEnd - minCol, items: items.map(i => ({ row: i.row, dc: i.col - minCol, length: i.length, cell:i.cell })) };
       }
       if (selectedDrumNotes.size > 0) {
         const items = [];
@@ -2918,7 +2953,7 @@ const MusicSequencer = () => {
               for (let i = 0; i < L && st + i < totalSteps; i++) g[it.row][st + i] = null;
             }
           }
-          g[it.row][c0] = { length: len, start: true };
+          g[it.row][c0] = { ...it.cell, length: len, start: true };
           for (let i = 1; i < len; i++) g[it.row][c0 + i] = { length: len, start: false };
           sel.add(`${it.row}-${c0}`);
         });
@@ -3080,6 +3115,9 @@ const MusicSequencer = () => {
       return;
     }
     
+    if (e.key === 'ArrowUp' && !e.target.matches('input, select, textarea')) {
+      e.preventDefault(); handleRewind(); return;
+    }
     // Arrow keys for stepping
     if (e.key === 'ArrowRight' && !e.target.matches('input, select, textarea')) {
       e.preventDefault();
@@ -3089,7 +3127,7 @@ const MusicSequencer = () => {
     
     if (e.key === 'ArrowLeft' && !e.target.matches('input, select, textarea')) {
       e.preventDefault();
-      setCurrentStep(prev => Math.max(0, prev - 1));
+      handleStepBack();
       return;
     }
     
@@ -3223,7 +3261,7 @@ const MusicSequencer = () => {
   const STEP_DURATION = (60 / settings.bpm) / gridSubdivision;
   
   // Scheduler parameters for accurate timing
-  const scheduleAheadTime = 0.4; // How far ahead to schedule audio (in seconds)
+  const scheduleAheadTime = 0.1; // How far ahead to schedule audio (in seconds)
   const lookAheadInterval = 25; // How often to check for scheduling (in ms)
   
   // The scheduler function that runs in a tight loop
@@ -3243,8 +3281,9 @@ const MusicSequencer = () => {
         for (let row = 0; row < Math.min(MELODY_ROWS, g.length); row++) {
           const cell = g[row] && g[row][step];
           if (cell && cell.start) {
-            const duration = STEP_DURATION * cell.length;
-            playMelodyNote(MELODY_ROWS - 1 - row, duration, null, time, vn);
+            const duration = cell.durationBeats != null ? cell.durationBeats * 60/settings.bpm : STEP_DURATION * cell.length;
+            const offset = (cell.offsetBeats || 0)*60/settings.bpm;
+            playMelodyNote(MELODY_ROWS - 1 - row, duration, playbackBusesRef.current?.[vn] || null, time+offset, vn, (cell.velocity || 100)/100);
           }
         }
       });
@@ -3252,7 +3291,8 @@ const MusicSequencer = () => {
       // Schedule drum sounds at this step
       for (let row = 0; row < DRUM_ROWS; row++) {
         if (drumGrid[row][step] && voiceAudible('D')) {
-          playDrumSound(row, null, time);
+          const hit=drumGrid[row][step];
+          playDrumSound(row, playbackBusesRef.current?.D || null, time+(hit.offsetBeats||0)*60/settings.bpm, null, null,(hit.velocity||100)/100);
         }
       }
       
@@ -3324,7 +3364,7 @@ const MusicSequencer = () => {
       measureStripRef.current,
       timelineStripRef.current,
       loopStripRef.current,
-      drumPatternStripRef.current
+      drumPatternStripRef.current, voicePattern1Ref.current, voicePattern2Ref.current
     ].filter(Boolean);
     
     // Strips that just appeared start at the current scroll position
@@ -3353,7 +3393,7 @@ const MusicSequencer = () => {
       window.removeEventListener('resize', updateScrollbarSpace);
       els.forEach(el => el.removeEventListener('scroll', onScroll));
     };
-  }, [showMeasures, showDrumMeasures, loopEnabled, settings.measures, zoom, gridSubdivision, voice1Collapsed, voice2Collapsed]);
+  }, [showMeasures, showDrumMeasures, voicePatterns, drumCollapsed, loopEnabled, settings.measures, zoom, gridSubdivision, voice1Collapsed, voice2Collapsed]);
 
   // Keep a ref to the latest scheduler so the worker callback always calls the current one
   const schedulerRef = useRef(scheduler);
@@ -3370,10 +3410,16 @@ const MusicSequencer = () => {
       const ctx = audioContextRef.current;
       if (!ctx) return;
       
+      const buses = {};
+      for (const v of [1,2,'D']) {
+        buses[v] = ctx.createGain(); buses[v].connect(trackReverbsRef.current[v].input);
+      }
+      playbackBusesRef.current = buses;
       // Initialize timing
       isPlayingRef.current = true;
       currentStepRef.current = currentStep;
       nextStepTimeRef.current = ctx.currentTime;
+      midiClockRef.current={step:currentStep,time:nextStepTimeRef.current};
       
       // Worker tick handler - calls the latest scheduler via ref
       const onTick = () => schedulerRef.current();
@@ -3387,14 +3433,14 @@ const MusicSequencer = () => {
         const q = stepQueueRef.current;
         let latest = null;
         while (q.length && q[0].time <= ctx.currentTime) latest = q.shift();
-        if (latest) setCurrentStep(latest.step);
+        if (latest) { midiClockRef.current=latest; setCurrentStep(latest.step); }
         raf = requestAnimationFrame(tickUI);
       };
       raf = requestAnimationFrame(tickUI);
       
       return () => {
         cancelAnimationFrame(raf);
-        stepQueueRef.current = [];
+        silencePlayback();
         worker.postMessage('stop');
         worker.onmessage = null;
       };
@@ -3407,6 +3453,7 @@ const MusicSequencer = () => {
   
   // Controls
   const handlePlay = async () => {
+    const token = ++transportTokenRef.current;
     if (audioContextRef.current.state === 'suspended') {
       audioContextRef.current.resume();
     }
@@ -3415,6 +3462,7 @@ const MusicSequencer = () => {
       Tone.start();
     }
     try { await ensureSelectedSamples(); } catch (e) { alert(e.message); return; }
+    if (token !== transportTokenRef.current) return;
     setIsPlaying(true);
     // Auto-scroll to notes when play is pressed
     scrollToNotes(melodyGrid);
@@ -3426,12 +3474,19 @@ const MusicSequencer = () => {
   };
 
   const handleStop = () => {
+    ++transportTokenRef.current;
+    midiFinishRef.current?.();
+    silencePlayback();
     setIsPlaying(false);
     // Return to the playhead marker (start of song unless one was placed)
     setCurrentStep(cursorStepRef.current);
     currentStepRef.current = cursorStepRef.current;
   };
   
+  const handleRewind = () => {
+    handleStop(); cursorStepRef.current=0;
+    setCursorStep(0); setCurrentStep(0); currentStepRef.current=0;
+  };
   // Put the playhead / insert marker at a step (used by shift+click in any grid)
   const placePlayhead = (col) => {
     const c = Math.max(0, Math.min(col, totalSteps - 1));
@@ -3441,6 +3496,104 @@ const MusicSequencer = () => {
     currentStepRef.current = c;
   };
   
+  // Web MIDI: beat-relative timing metadata remains in the normal project grids.
+  const midiPosition=()=>{
+    const clock=midiClockRef.current,ctx=audioContextRef.current;
+    if(!isPlayingRef.current||!clock||!ctx)return null;
+    let step=clock.step+Math.max(0,ctx.currentTime-clock.time)/STEP_DURATION;
+    if(loopEnabled&&step>=loopEnd+1)step=loopStart+(step-loopStart)%(loopEnd-loopStart+1);
+    else step%=totalSteps;
+    return step;
+  };
+  const writeMidiNote=(note,heldSeconds)=>{
+    if(note.step==null)return;
+    const free=note.mode==='free',track=note.track;
+    let col=free?Math.floor(note.step):Math.round(note.step);
+    const end=note.lastStep;col=Math.max(0,Math.min(col,end));
+    const offset=free?Math.max(0,note.step-col)/note.res:0;
+    const velocity=note.velocity;
+    if(track==='D'){
+      const next=drumGridRef.current.map(row=>row.slice());
+      if(!next[note.row]||col>=next[note.row].length)return;
+      next[note.row][col]={offsetBeats:offset,velocity,free};
+      drumGridRef.current=next;setDrumGrid(next);
+      saveSnapshot(voice1Ref.current,voice2Ref.current,next);return;
+    }
+    const ref=track===1?voice1Ref:voice2Ref;
+    const next=ref.current.map(row=>row.slice()),row=next[note.row];
+    if(!row||col>=row.length)return;
+    const actual=Math.min(Math.max(0.04,heldSeconds/note.stepSeconds),Math.max(0.04,end+1-col-offset*note.res));
+    const len=Math.max(1,Math.min(end+1-col,row.length-col,free?Math.ceil(offset*note.res+actual):Math.round(actual)));
+    for(let c=col;c<col+len;c++)if(row[c]){
+      let st=c;while(st>0&&row[st]&&!row[st].start)st--;
+      const n=row[st]?.length||1;for(let k=0;k<n&&st+k<row.length;k++)row[st+k]=null;
+    }
+    row[col]={start:true,length:len,velocity,free,offsetBeats:offset,...(free?{durationBeats:actual/note.res}:{})};
+    for(let k=1;k<len;k++)row[col+k]={start:false,length:len};
+    ref.current=next;if(track===1)setVoice1Grid(next);else setVoice2Grid(next);
+    saveSnapshot(voice1Ref.current,voice2Ref.current,drumGridRef.current);
+  };
+  const releaseMidi=(key,at)=>{
+    const held=midiHeldRef.current.get(key);if(!held)return;
+    midiHeldRef.current.delete(key);
+    if(held.gate){const ctx=held.gate.context;held.gate.gain.setTargetAtTime(0,ctx.currentTime,0.025);setTimeout(()=>{try{held.gate.disconnect();}catch{}},250);}
+    if(held.step!=null)writeMidiNote(held,Math.max(0.01,at-held.time));
+  };
+  midiFinishRef.current=()=>{
+    const now=performance.now()/1000;
+    for(const held of midiHeldRef.current.values())if(held.step!=null){
+      writeMidiNote(held,Math.max(0.01,now-held.time));held.step=null;
+    }
+  };
+  midiEventRef.current=(event)=>{
+    const [status,pitch,velocity]=event.data;
+    const command=status&0xf0,key=(event.target?.id||'midi')+':'+(status&15)+':'+pitch;
+    const now=performance.now()/1000;
+    if(command===0x80||(command===0x90&&!velocity)){releaseMidi(key,now);return;}
+    if(command!==0x90||!velocity)return;
+    releaseMidi(key,now);
+    const track=midiArmRef.current||activeVoiceRef.current;
+    const ctx=audioContextRef.current;if(!ctx)return;
+    if(ctx.state==='suspended')ctx.resume().catch(()=>{});
+    const step=midiArmRef.current===track?midiPosition():null;
+    const base={track,step,mode:midiMode[track],velocity,time:now,res:gridSubdivision,stepSeconds:STEP_DURATION,lastStep:loopEnabled?loopEnd:totalSteps-1};
+    if(track==='D'){
+      const row=({35:0,36:0,37:1,38:1,39:1,40:1,42:2,44:2,46:2,60:0,61:1,62:2})[pitch];
+      if(row==null)return;
+      if(voiceAudible('D'))playDrumSound(row,null,null,null,null,velocity/100);
+      if(step!=null)writeMidiNote({...base,row},0.01);
+      return;
+    }
+    const index=pitch-24;if(index<0||index>=MELODY_ROWS)return;
+    const row=MELODY_ROWS-1-index;let gate=null;
+    if(voiceAudible(track)){
+      gate=ctx.createGain();gate.connect(trackReverbsRef.current[track].input);
+      playMelodyNote(index,12,gate,null,track,velocity/100);
+    }
+    midiHeldRef.current.set(key,{...base,row,gate});
+  };
+  const connectMidi=async()=>{
+    if(!navigator.requestMIDIAccess){setMidiStatus('MIDI unsupported (use Chrome/Edge)');return false;}
+    if(audioContextRef.current?.state==='suspended')await audioContextRef.current.resume();
+    try{
+      const access=midiAccessRef.current||await navigator.requestMIDIAccess({sysex:false});
+      midiAccessRef.current=access;
+      const bind=()=>{
+        const inputs=[...access.inputs.values()];
+        for(const input of inputs)input.onmidimessage=e=>midiEventRef.current?.(e);
+        setMidiStatus(inputs.length?'MIDI: '+inputs.map(x=>x.name||'Input').join(', '):'MIDI: no device connected');
+      };
+      access.onstatechange=bind;bind();return true;
+    }catch(e){setMidiStatus('MIDI access denied');return false;}
+  };
+  const armMidi=async(track)=>{
+    if(midiArmRef.current===track){midiFinishRef.current?.();midiArmRef.current=null;setMidiArm(null);return;}
+    if(await connectMidi()){midiFinishRef.current?.();midiArmRef.current=track;setMidiArm(track);}
+  };
+  const renderMidiControls=(track)=><>
+    <button aria-label={'Record arm '+track} aria-pressed={midiArm===track} title="Arm MIDI recording and live monitoring" className={`text-xs font-bold w-6 h-5 rounded ${midiArm===track?'bg-red-600 text-white':'bg-gray-200 text-gray-600'}`} onClick={()=>armMidi(track)}>●</button>
+    <button title="Grid quantizes MIDI; Free preserves recorded timing" aria-label={'MIDI timing '+track} className="text-xs px-1.5 h-5 bg-gray-100 rounded" onClick={()=>setMidiMode(p=>({...p,[track]:p[track]==='grid'?'free':'grid'}))}>{midiMode[track]==='grid'?'Grid':'Free'}</button>
+  </>;
   // Step forward one step and play notes at that position
   const handleStep = () => {
     setIsPlaying(false);
@@ -3763,7 +3916,7 @@ const MusicSequencer = () => {
       const cell = row[c];
       if (cell && cell.start) {
         const len = Math.min(cell.length, to - c);
-        for (let i = 0; i < len; i++) out[c - from + i] = { length: len, start: i === 0 };
+        for (let i = 0; i < len; i++) out[c-from+i] = i===0?{...cell,length:len,...(cell.free?{durationBeats:Math.min(cell.durationBeats,Math.max(0.001,(len/gridSubdivision)-(cell.offsetBeats||0)))}:{})}:{length:len,start:false};
       }
     }
     return out;
@@ -3778,7 +3931,7 @@ const MusicSequencer = () => {
       if (cell.start) {
         if (c + cell.length > t) {
           const nl = t - c;
-          for (let i = 0; i < nl; i++) row[c + i] = { length: nl, start: i === 0 };
+          for (let i = 0; i < nl; i++) row[c+i] = i===0?{...cell,length:nl,...(cell.free?{durationBeats:Math.min(cell.durationBeats,Math.max(0.001,nl/gridSubdivision-(cell.offsetBeats||0)))}:{})}:{length:nl,start:false};
         }
         break;
       }
@@ -4202,42 +4355,6 @@ const MusicSequencer = () => {
     };
   }, []);
   
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handleKeyPress = (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
-        return;
-      }
-      
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (isPlaying) {
-          handlePause();
-        } else {
-          handlePlay();
-        }
-      } else if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        handleStep();
-      } else if (e.code === 'ArrowLeft') {
-        e.preventDefault();
-        handleStepBack();
-      } else if ((e.key === '=' || e.key === '+') && !e.shiftKey) {
-        e.preventDefault();
-        setZoom(prev => Math.min(prev + 0.5, 4));
-      } else if (e.key === '-' || e.key === '_') {
-        e.preventDefault();
-        setZoom(prev => Math.max(prev - 0.1, 0.1));
-      } else if (e.key === '+' || e.key === '=') {
-        e.preventDefault();
-        setZoom(prev => Math.min(prev + 0.1, 4));
-      }
-    };
-    
-    window.addEventListener('keydown', handleKeyPress);
-    return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [isPlaying]);
-  
   // Data format version - increment when changing structure
   const DATA_VERSION = 1;
   
@@ -4613,10 +4730,9 @@ const MusicSequencer = () => {
         const cell = grid[row] && grid[row][step];
         if (cell && cell.start) {
           const note = 24 + (MELODY_ROWS - 1 - row); // MIDI note number (C1 = 24)
-          const velocity = 90;
-          const duration = cell.length;
-          const startTick = step * ticksPerStep;
-          const endTick = (step + duration) * ticksPerStep;
+          const velocity = cell.velocity||90;
+          const startTick=Math.round((step+(cell.offsetBeats||0)*gridSubdivision)*ticksPerStep);
+          const endTick=Math.max(startTick+1,Math.round(startTick+(cell.durationBeats!=null?cell.durationBeats*gridSubdivision:cell.length)*ticksPerStep));
           
           noteEvents.push({ tick: startTick, type: 'on', note, velocity });
           noteEvents.push({ tick: endTick, type: 'off', note, velocity: 0 });
@@ -4672,9 +4788,9 @@ const MusicSequencer = () => {
       for (let row = 0; row < DRUM_ROWS; row++) {
         if (drumGrid[row][step]) {
           const note = drumMidiNotes[row];
-          const velocity = 100;
-          const startTick = step * ticksPerStep;
-          const endTick = startTick + (ticksPerStep / 2); // Short duration for drums
+          const hit=drumGrid[row][step],velocity=hit.velocity||100;
+          const startTick=Math.round((step+(hit.offsetBeats||0)*gridSubdivision)*ticksPerStep);
+          const endTick=startTick+Math.max(1,Math.round(ticksPerStep/2)); // Short duration for drums
           
           drumEvents.push({ tick: startTick, type: 'on', note, velocity });
           drumEvents.push({ tick: endTick, type: 'off', note, velocity: 0 });
@@ -4749,11 +4865,13 @@ const MusicSequencer = () => {
         const masterGain = offlineTracks[vn].input;
         const vGridX = vn === 2 ? voice2Grid : voice1Grid;
         const voiceInst = vn === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
-        const voiceLevel = (vn === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1;
+        const trackLevel = (vn === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1;
         for (let row = 0; row < MELODY_ROWS; row++) {
           const cell = vGridX[row] && vGridX[row][step];
           if (cell && cell.start) {
-            const duration = STEP_DURATION * cell.length;
+            const stepTime=step*STEP_DURATION+(cell.offsetBeats||0)*60/settings.bpm;
+            const duration=cell.durationBeats!=null?cell.durationBeats*60/settings.bpm:STEP_DURATION*cell.length;
+            const voiceLevel=trackLevel*(cell.velocity||100)/100;
             const noteIndex = MELODY_ROWS - 1 - row;
             const { frequency } = getNoteInfo(noteIndex);
             const volume = (instrumentVolumes[voiceInst] || 0.15) * voiceLevel;
@@ -5085,7 +5203,8 @@ const MusicSequencer = () => {
         // Drum notes - rendered with the same drum engine/kits as live playback
         for (let row = 0; row < DRUM_ROWS; row++) {
           if (drumGrid[row][step] && voiceAudible('D')) {
-            playDrumSound(row, offlineTracks.D.input, stepTime, offlineCtx, offlineMaster.gain);
+            const hit=drumGrid[row][step];
+            playDrumSound(row, offlineTracks.D.input, stepTime+(hit.offsetBeats||0)*60/settings.bpm, offlineCtx, offlineMaster.gain,(hit.velocity||100)/100);
           }
         }
       }
@@ -5181,7 +5300,7 @@ const MusicSequencer = () => {
                 <optgroup label="Basic Synths">
                   <option value="synth1">Square Lead</option>
                   <option value="synth2">Saw Lead</option>
-                  <option value="synth3">Triangle</option>
+                  <option value="synth3">Triangle Wave</option>
                   <option value="synth4">FM Bell</option>
                 </optgroup>
                 <optgroup label="Fat Synths">
@@ -5206,6 +5325,44 @@ const MusicSequencer = () => {
     </>
   );
   
+  const renderTrackPatterns = (track) => {
+    const drums=track==='D', open=drums?showDrumMeasures:voicePatterns[track];
+    const grid=drums?drumGrid:track===1?voice1Grid:voice2Grid;
+    const clip=drums?copiedDrumMeasure:voicePatternClip[track];
+    const accent=drums?'#ea580c':track===1?'#6366f1':'#0d9488';
+    const ref=drums?drumPatternStripRef:track===1?voicePattern1Ref:voicePattern2Ref;
+    const action=(kind,m)=>{
+      if(drums){({copy:copyDrumMeasure,paste:pasteDrumMeasure,fill:fillDrumPattern,clear:clearDrumMeasure})[kind](m);return;}
+      const start=(m-1)*stepsPerMeasure,pattern=sliceMelodyRange(grid,start,start+stepsPerMeasure);
+      if(kind==='copy'){setVoicePatternClip(prev=>({...prev,[track]:{data:pattern,res:gridSubdivision}}));return;}
+      let next=grid;
+      if(kind==='paste'&&clip)next=writeMelodyRange(grid,start,clip.res===gridSubdivision?clip.data:remapMelodyGrid(clip.data,clip.res,gridSubdivision,stepsPerMeasure));
+      else if(kind==='clear')next=writeMelodyRange(grid,start,emptyMel(stepsPerMeasure));
+      else if(kind==='fill')for(let k=0;k<settings.measures;k++){if(k!==m-1)next=writeMelodyRange(next,k*stepsPerMeasure,pattern);}
+      if(next!==grid){if(track===1)setVoice1Grid(next);else setVoice2Grid(next);saveSnapshot(track===1?next:voice1Grid,track===2?next:voice2Grid,drumGrid);}
+    };
+    return <div className="flex-shrink-0 mt-1 mb-1">
+      <button className="text-xs font-semibold text-gray-600 hover:text-indigo-600 flex items-center gap-1" style={{marginLeft:82}} onClick={()=>drums?setShowDrumMeasures(!open):setVoicePatterns(p=>({...p,[track]:!open}))}>
+        <span>{open?'▼':'▶'}</span>{drums?'Drum Patterns':'Voice '+track+' Patterns'}
+      </button>
+      {open&&<div className="flex mt-1">
+        <div className="w-20 flex-shrink-0 text-xs text-gray-500 text-right pr-1">Measures</div>
+        <div ref={ref} className="flex-1 flex overflow-x-auto hide-scrollbar">
+          {Array.from({length:settings.measures},(_,idx)=>{
+            const start=idx*stepsPerMeasure,hasNotes=grid.some(row=>row.slice(start,start+stepsPerMeasure).some(Boolean));
+            return <div key={idx} className="flex-shrink-0 border rounded px-1 py-1 overflow-hidden" style={{width:stepsPerMeasure*14*zoom,borderColor:hasNotes?accent:'#d1d5db'}}>
+              <div className="text-xs font-semibold" style={{color:hasNotes?accent:'#9ca3af'}}>M{idx+1}</div>
+              <div className="flex gap-px my-1">{Array.from({length:stepsPerMeasure},(_,k)=><div key={k} className="h-2 flex-1" style={{background:grid.some(row=>Boolean(row[start+k]))?accent:'#e5e7eb'}}/>)}</div>
+              <div className="flex flex-wrap gap-0.5 text-xs">
+                {[['copy','Copy',!hasNotes],['paste','Paste',!clip],['fill','Fill All',!hasNotes],['clear','Clear',!hasNotes]].map(([kind,label,disabled])=><button key={kind} disabled={disabled} title={label+' measure '+(idx+1)} className="bg-gray-100 hover:bg-gray-200 rounded px-1 disabled:opacity-30" onClick={()=>action(kind,idx+1)}>{label}</button>)}
+              </div>
+            </div>;
+          })}
+        </div>
+      </div>}
+    </div>;
+  };
+
   // ---- Drums track panel (same look as the voice tracks) ----
   const renderDrumPanel = () => {
     const accent = '#ea580c';
@@ -5249,7 +5406,7 @@ const MusicSequencer = () => {
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${soloed ? 'bg-sky-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
           title="Solo drums (silences every other track)"
         >S</button>
-        {renderReverb("D")}
+        {renderMidiControls("D")}{renderReverb("D")}
         {copiedDrumMeasure && <span className="text-xs font-normal text-green-600">📋 Pattern copied</span>}
         {lastTrack === 'drums' && !collapsed && <span className="text-xs font-semibold px-1.5 py-0.5 rounded text-white" style={{ backgroundColor: accent }}>editing</span>}
       </div>
@@ -5341,6 +5498,7 @@ const MusicSequencer = () => {
                 <div className="flex-shrink-0" style={{ width: 'var(--vscroll, 0px)' }} />
               </div>
             </div>
+        {renderTrackPatterns('D')}
       </div>
     );
   };
@@ -5413,7 +5571,7 @@ const MusicSequencer = () => {
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${soloed ? 'bg-sky-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
           title="Solo this voice"
         >S</button>
-        {renderReverb(voiceNo)}
+        {renderMidiControls(voiceNo)}{renderReverb(voiceNo)}
         {!collapsed && settings.scale !== 'chromatic' && (
           <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded">
             {settings.keyRoot.split('/')[0]} {settings.scale.charAt(0).toUpperCase() + settings.scale.slice(1)}
@@ -5595,6 +5753,7 @@ const MusicSequencer = () => {
                 </div>
               </div>
             </div>
+            {renderTrackPatterns(voiceNo)}
             {/* Resize handle */}
             <div
               onMouseDown={handleMelodyResizeStart}
@@ -5630,7 +5789,11 @@ const MusicSequencer = () => {
             
             {!slimMode && <div className="h-6 w-px bg-white opacity-30" />}
             
+            <button title="Connect a MIDI keyboard" className="text-xs px-1 rounded bg-indigo-700 text-white" onClick={connectMidi}>{midiStatus}</button>
             {/* Playback */}
+            <button onClick={handleRewind} data-tip="Rewind to beginning (↑)" aria-label="Rewind to beginning" className={`bg-white text-indigo-600 rounded-md font-semibold hover:bg-indigo-50 transition-all shadow-sm ${slimMode ? 'p-1' : 'p-2'}`}>
+              <svg width={slimMode ? 14 : 18} height={slimMode ? 14 : 18} viewBox="0 0 24 24" fill="currentColor"><path d="M5 4h2v16H5zM19 4v16L8 12z"/></svg>
+            </button>
             <button onClick={handlePlay} disabled={isPlaying} data-tip="Play (Space)" className={`bg-white text-indigo-600 rounded-md font-semibold hover:bg-indigo-50 disabled:opacity-50 transition-all shadow-sm ${slimMode ? 'p-1' : 'p-2'}`}>
               <Play size={slimMode ? 14 : 18} />
             </button>
@@ -6381,101 +6544,6 @@ const MusicSequencer = () => {
           {renderVoicePanel(2)}
 
           {renderDrumPanel()}
-          
-          {/* Drum Measure Management */}
-          <div className="mt-2 flex-shrink-0">
-            <button
-              onClick={() => setShowDrumMeasures(!showDrumMeasures)}
-              className="flex items-center gap-2 text-xs font-semibold text-gray-600 hover:text-orange-600 transition-colors mb-1"
-              style={{ marginLeft: '82px' }}
-            >
-              <span className={`transform transition-transform ${showDrumMeasures ? 'rotate-90' : ''}`}>▶</span>
-              Drum Patterns ({settings.measures} measures)
-            </button>
-            
-            {showDrumMeasures && (
-              <div className="bg-orange-50 border border-orange-200 rounded-lg p-2 mb-2">
-                <div className="text-xs text-gray-500 mb-2 ml-1">
-                  Copy a drum pattern and paste it to other measures • <strong>Fill All</strong> copies one pattern to every measure
-                </div>
-                <div className="flex">
-                  <div className="flex-shrink-0" style={{ width: '82px' }}></div>
-                  <div ref={drumPatternStripRef} className="flex-1 flex gap-1 overflow-x-auto hide-scrollbar pb-1">
-                    {Array.from({ length: settings.measures }).map((_, idx) => {
-                      const measureNum = idx + 1;
-                      const measureStart = idx * stepsPerMeasure;
-                      // Check if this measure has any drum notes
-                      const hasNotes = drumGrid.some(row => 
-                        row.slice(measureStart, measureStart + stepsPerMeasure).some(v => v)
-                      );
-                      const measureWidth = stepsPerMeasure * 14 * zoom;
-                      
-                      return (
-                        <div
-                          key={measureNum}
-                          className={`flex-shrink-0 rounded-lg border-2 flex flex-col px-2 py-1 transition-all ${hasNotes ? 'border-orange-300 bg-white' : 'border-gray-200 bg-gray-50'}`}
-                          style={{ width: `${measureWidth - 4}px`, minWidth: '120px' }}
-                        >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className={`font-bold text-xs ${hasNotes ? 'text-orange-700' : 'text-gray-400'}`}>
-                              M{measureNum} {hasNotes ? '🥁' : '—'}
-                            </span>
-                          </div>
-                          
-                          {/* Mini drum preview */}
-                          <div className="flex gap-px mb-1.5">
-                            {drumGrid.map((row, ri) => (
-                              <div key={ri} className="flex-1 flex gap-px">
-                                {row.slice(measureStart, measureStart + stepsPerMeasure).map((isOn, ci) => (
-                                  <div key={ci} className={`h-1.5 flex-1 rounded-sm ${isOn ? 'bg-orange-400' : 'bg-gray-200'}`} />
-                                ))}
-                              </div>
-                            ))}
-                          </div>
-                          
-                          {/* Action buttons */}
-                          <div className="flex gap-1 justify-center">
-                            <button
-                              onClick={() => copyDrumMeasure(measureNum)}
-                              className="px-1.5 py-0.5 text-xs rounded bg-gray-100 hover:bg-blue-100 hover:text-blue-700 text-gray-600 transition-all"
-                              title="Copy drum pattern"
-                            >
-                              Copy
-                            </button>
-                            <button
-                              onClick={() => pasteDrumMeasure(measureNum)}
-                              disabled={!copiedDrumMeasure}
-                              className="px-1.5 py-0.5 text-xs rounded bg-gray-100 hover:bg-green-100 hover:text-green-700 text-gray-600 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Paste drum pattern"
-                            >
-                              Paste
-                            </button>
-                            <button
-                              onClick={() => fillDrumPattern(measureNum)}
-                              disabled={!hasNotes}
-                              className="px-1.5 py-0.5 text-xs rounded bg-gray-100 hover:bg-purple-100 hover:text-purple-700 text-gray-600 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Fill all measures with this pattern"
-                            >
-                              Fill All
-                            </button>
-                            <button
-                              onClick={() => clearDrumMeasure(measureNum)}
-                              disabled={!hasNotes}
-                              className="px-1.5 py-0.5 text-xs rounded bg-gray-100 hover:bg-red-100 hover:text-red-700 text-gray-600 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                              title="Clear drum pattern"
-                            >
-                              Clear
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    <div className="flex-shrink-0" style={{ width: 'var(--vscroll, 0px)' }} />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
           
           {/* Selection hint */}
           {(selectedMelodyNotes.size > 0 || selectedDrumNotes.size > 0) && (

@@ -20,3 +20,11 @@ The Free Wave Samples instrument recordings were made by Jason Champion and are 
 - [Clav · Roland D-20](https://freewavesamples.com/roland-d-20-funky-clav-c3)
 
 Piano: Salamander Grand Piano samples served by [Tone.js audio](https://tonejs.github.io/audio/). Existing guitar: FluidR3 GM soundfont samples via [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts).
+
+## Additional v19 percussion samples
+
+- [Woodblock](https://freewavesamples.com/roland-sc-88-wood-block)
+- [Claves](https://freewavesamples.com/roland-sc-88-claves)
+- [Cowbell](https://freewavesamples.com/roland-sc-88-cowbell)
+- [Tambourine](https://freewavesamples.com/roland-sc-88-tambourine)
+- [Triangle Percussion](https://freewavesamples.com/triangle-open)
