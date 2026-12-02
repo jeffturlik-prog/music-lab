@@ -1,0 +1,19 @@
+name: v20 browser smoke
+on:
+  push:
+    branches: [v20-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright @babel/parser
+      - run: node -e "const s=require('fs').readFileSync('index.html','utf8');require('@babel/parser').parse(s.match(/<script\\b[^>]*type=[\"']text\\/babel[\"'][^>]*>([\\s\\S]*?)<\\/script>/)[1],{sourceType:'script',plugins:['jsx']});console.log('JSX parsed')"
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 > /tmp/jt-server.log 2>&1 &
+          node tests/v20-smoke.cjs
