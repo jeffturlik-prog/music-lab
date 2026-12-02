@@ -225,7 +225,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = 'v18-dev.2';
+const APP_VERSION = 'v18-preview.1';
 
 
 // ---------- Master bus ----------
@@ -237,6 +237,38 @@ const DEFAULT_VOICE2 = 'synth_poly';
 const CHROMATIC_COLORS = ['#D13F5C','#E5624A','#E89A50','#E8B84A','#E8DA4E','#9CC84B','#68A65F','#3A8470','#3B5F9E','#5A3ACB','#9B4BB8','#D95FB0'];
 
 // Deterministic stereo impulse response shared by live and offline rendering.
+const SAMPLE_CATALOG = [{"id":"fws_flute","label":"Flute · Roland U-110","group":"Winds","page":"roland-u-110-flute-c4","midi":60},{"id":"fws_cello","label":"Cello · Roland SC-88","group":"Strings","page":"roland-sc-88-cello-c3","midi":48},{"id":"fws_contrabass","label":"Contrabass · Roland SC-88","group":"Strings","page":"roland-sc-88-contrabass-c2","midi":36},{"id":"fws_pizzicato","label":"Pizzicato strings · Roland JV-2080","group":"Strings","page":"roland-jv-2080-pizzicatostr-c5","midi":72},{"id":"fws_horn","label":"French horn · Roland SC-88","group":"Brass","page":"roland-sc-88-french-horn-c4","midi":60},{"id":"fws_mutedtrumpet","label":"Muted trumpet · Roland SC-88","group":"Brass","page":"roland-sc-88-muted-trumpet-c5","midi":72},{"id":"fws_trumpet","label":"Soft trumpet · Roland U-110","group":"Brass","page":"roland-u-110-soft-trumpet-c4","midi":60},{"id":"fws_marimba","label":"Marimba · Roland SC-88","group":"Mallets","page":"roland-sc-88-marimba-c4","midi":60},{"id":"fws_shamisen","label":"Shamisen · Roland SC-88","group":"World","page":"roland-sc-88-shamisen-c4","midi":60},{"id":"fws_choir","label":"Choir · Roland U-110","group":"Vocal","page":"roland-u-110-choir-c4","midi":60},{"id":"fws_oboe","label":"Sweet oboe · Korg 01/W","group":"Winds","page":"korg-01-w-sweet-oboe-c4","midi":60},{"id":"fws_ocarina","label":"Ocarina · Yamaha TG100","group":"World","page":"yamaha-tg100-ocarina-c5","midi":72},{"id":"fws_ep","label":"Electric piano · Yamaha FS1r","group":"Keyboards","page":"yamaha-fs1r-ep-wide-c4","midi":60},{"id":"fws_pipeorgan","label":"Pipe organ · Korg DW-8000","group":"Keyboards","page":"korg-dw-8000-pipe-organ-c3","midi":48},{"id":"fws_harpsichord","label":"Harpsichord · Roland D-20","group":"Keyboards","page":"roland-d-20-rich-harpsichord-c4","midi":60},{"id":"fws_clav","label":"Clav · Roland D-20","group":"Keyboards","page":"roland-d-20-funky-clav-c3","midi":48}];
+const SAMPLED_INSTRUMENTS = Object.fromEntries(SAMPLE_CATALOG.map(x => [x.id,x]));
+// Trim leading silence without changing the original buffer or the sample pitch.
+const sampleStart = (buffer) => {
+  const scan = Math.min(buffer.length, Math.floor(buffer.sampleRate * 0.15));
+  for (let i = 0; i < scan; i++) {
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      if (Math.abs(buffer.getChannelData(c)[i]) > 0.003) return Math.max(0, i - Math.round(buffer.sampleRate * 0.001)) / buffer.sampleRate;
+    }
+  }
+  return 0;
+};
+const sampleOffsets = new WeakMap();
+const getSampleStart = buffer => {
+  if (!sampleOffsets.has(buffer)) sampleOffsets.set(buffer, sampleStart(buffer));
+  return sampleOffsets.get(buffer);
+};
+const playRecordedInstrument = (ctx, buffer, midi, frequency, now, duration, dest, level) => {
+  if (!buffer) return;
+  const source = ctx.createBufferSource(), gain = ctx.createGain();
+  source.buffer = buffer;
+  source.playbackRate.value = frequency / (440 * Math.pow(2,(midi-69)/12));
+  const start = getSampleStart(buffer);
+  const end = now + Math.max(0.01,duration);
+  const peak = 0.35 * Math.max(0,level);
+  gain.gain.setValueAtTime(0,now);
+  gain.gain.linearRampToValueAtTime(peak,now+0.003);
+  gain.gain.setValueAtTime(peak,end);
+  gain.gain.setTargetAtTime(0,end,0.035);
+  source.connect(gain); gain.connect(dest);
+  source.start(now,start); source.stop(end+0.3);
+};
 const playPianoBuffer = (ctx, buffers, frequency, now, duration, dest, level) => {
   if (!Object.keys(buffers).length) return false;
         const midi = Math.round(12 * Math.log2(frequency / 440) + 69);
@@ -253,7 +285,7 @@ const playPianoBuffer = (ctx, buffers, frequency, now, duration, dest, level) =>
         g.gain.setValueAtTime(peak, tOff);
         g.gain.setTargetAtTime(0.0001, tOff, 0.12); // damper
         src.connect(g); g.connect(dest);
-        src.start(now);
+        src.start(now, getSampleStart(src.buffer));
         src.stop(tOff + 1.2);
 
   return true;
@@ -1036,6 +1068,28 @@ const MusicSequencer = () => {
   // Tone.js Piano sampler
   const pianoSamplerRef = useRef(null);
   const pianoBuffersRef = useRef({});
+  const recordedBuffers = useRef({});
+  const recordedPending = useRef({});
+  const [recordedStatus, setRecordedStatus] = useState({});
+  const loadRecorded = id => {
+    if (recordedBuffers.current[id]) return Promise.resolve(true);
+    if (recordedPending.current[id]) return recordedPending.current[id];
+    if (!audioContextRef.current) return Promise.resolve(false);
+    setRecordedStatus(prev => ({...prev,[id]:'loading'}));
+    const ctx = audioContextRef.current;
+    const task = fetch('./samples/'+id+'.wav').then(res => {
+      if (!res.ok) throw Error('HTTP '+res.status);
+      return res.arrayBuffer();
+    }).then(bytes => ctx.decodeAudioData(bytes)).then(buffer => {
+      recordedBuffers.current[id] = buffer; getSampleStart(buffer);
+      setRecordedStatus(prev=>({...prev,[id]:'ready'})); return true;
+    }).catch(error => {
+      console.error('Sample unavailable',id,error);
+      setRecordedStatus(prev=>({...prev,[id]:'error'})); return false;
+    }).finally(()=> { delete recordedPending.current[id]; });
+    recordedPending.current[id] = task;
+    return task;
+  };
   const moveDragRef = useRef(null);
   const lastCreatedRef = useRef(null);
   const [pianoReady, setPianoReady] = useState(false);
@@ -1391,32 +1445,42 @@ const MusicSequencer = () => {
     }
   }, [settings.melodyInstrument, settings.melody2Instrument, samplesLoaded, samplesLoading]);
   
-  // Piano: Salamander grand piano samples, decoded into the app's own AudioContext and played with
-  // AudioBufferSourceNodes scheduled at the exact note time (same clock + same bus as every other
-  // instrument, so it can't drift or lag behind the drums).
+  const loadPiano = () => {
+    if (pianoSamplerRef.current) return pianoSamplerRef.current;
+    const ctx = audioContextRef.current;
+    if (!ctx) return Promise.resolve(false);
+    setPianoLoading(true);
+    const base = "https://tonejs.github.io/audio/salamander/";
+    const files = Object.fromEntries([2,3,4,5,6].flatMap(o => ['C','Ds','Fs','A'].map((n,i)=>[12*(o+1)+i*3,n+o+'.mp3'])));
+    const task = Promise.allSettled(Object.entries(files).map(async ([midi,f]) => {
+      const response = await fetch(base+f);
+      if (!response.ok) throw Error('HTTP '+response.status);
+      const buf = await ctx.decodeAudioData(await response.arrayBuffer());
+      pianoBuffersRef.current[midi] = buf;
+      getSampleStart(buf);
+    })).then(() => {
+      const ready = Object.keys(pianoBuffersRef.current).length > 0;
+      setPianoReady(ready); setPianoLoading(false);
+      if (!ready) pianoSamplerRef.current = null;
+      return ready;
+    });
+    pianoSamplerRef.current = task;
+    return task;
+  };
+  useEffect(() => { loadPiano(); }, []);
   useEffect(() => {
-    if ((settings.melodyInstrument === 'piano' || settings.melody2Instrument === 'piano') && !pianoReady && !pianoLoading && !pianoSamplerRef.current) {
-      const ctx = audioContextRef.current;
-      if (!ctx) return;
-      setPianoLoading(true);
-      pianoSamplerRef.current = { loading: true };
-      const base = "https://tonejs.github.io/audio/salamander/";
-      const files = Object.fromEntries([2,3,4,5,6].flatMap(o => ['C','Ds','Fs','A'].map((n,i) => [12*(o+1)+i*3, n+o+'.mp3'])));
-      Promise.allSettled(Object.entries(files).map(([midi, f]) =>
-        fetch(base + f).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
-          .then(ab => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
-          .then(buf => { pianoBuffersRef.current[midi] = buf; })
-      )).then(() => {
-        setPianoReady(Object.keys(pianoBuffersRef.current).length > 0);
-        setPianoLoading(false);
-      }).catch(err => {
-        console.error('Piano loading error:', err);
-        pianoSamplerRef.current = null;
-        setPianoLoading(false);
-      });
+    for (const id of [settings.melodyInstrument,settings.melody2Instrument]) {
+      if (SAMPLED_INSTRUMENTS[id]) loadRecorded(id);
     }
-  }, [settings.melodyInstrument, settings.melody2Instrument, pianoReady, pianoLoading]);
-  
+  }, [settings.melodyInstrument,settings.melody2Instrument]);
+  const ensureSelectedSamples = async () => {
+    const ids = [...new Set([settings.melodyInstrument,settings.melody2Instrument])];
+    for (const id of ids) {
+      if (id === 'piano' && !(await loadPiano())) throw Error('Piano samples could not load. Check your internet connection.');
+      if (SAMPLED_INSTRUMENTS[id] && !(await loadRecorded(id))) throw Error(SAMPLED_INSTRUMENTS[id].label+' samples are unavailable.');
+    }
+  };
+
   // Update CSS custom properties when zoom changes
   useEffect(() => {
     document.documentElement.style.setProperty('--note-height', `${16 * zoom}px`);
@@ -1680,37 +1744,12 @@ const MusicSequencer = () => {
       return;
     }
     
+    if (SAMPLED_INSTRUMENTS[inst]) {
+      playRecordedInstrument(ctx, recordedBuffers.current[inst], SAMPLED_INSTRUMENTS[inst].midi, frequency, now, duration, dest, level);
+      return;
+    }
     if (inst === 'piano') {
-      if (playPianoBuffer(ctx, pianoBuffersRef.current, frequency, now, duration, dest, level)) { return; } else {
-        // Fallback: Synthesized piano sound
-        const osc1 = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        const osc3 = ctx.createOscillator();
-        const gainNode = ctx.createGain();
-        const filter = ctx.createBiquadFilter();
-        
-        osc1.type = 'sine'; osc1.frequency.setValueAtTime(frequency, now);
-        osc2.type = 'sine'; osc2.frequency.setValueAtTime(frequency * 2, now);
-        osc3.type = 'sine'; osc3.frequency.setValueAtTime(frequency * 3, now);
-        
-        const g1 = ctx.createGain(); const g2 = ctx.createGain(); const g3 = ctx.createGain();
-        g1.gain.setValueAtTime(0.6, now);
-        g2.gain.setValueAtTime(0.25, now);
-        g3.gain.setValueAtTime(0.1, now);
-        
-        filter.type = 'lowpass'; filter.frequency.setValueAtTime(4000, now);
-        filter.frequency.exponentialRampToValueAtTime(2500, now + Math.min(duration, 0.3)); filter.Q.value = 1;
-        
-        // Hold at full level for the whole note
-        applySustainEnvelope(gainNode.gain, volume, now, duration, 0.003);
-        
-        osc1.connect(g1); osc2.connect(g2); osc3.connect(g3);
-        g1.connect(filter); g2.connect(filter); g3.connect(filter);
-        filter.connect(gainNode); gainNode.connect(dest);
-        
-        osc1.start(now); osc2.start(now); osc3.start(now);
-        osc1.stop(now + duration + 0.1); osc2.stop(now + duration + 0.1); osc3.stop(now + duration + 0.1);
-      }
+      playPianoBuffer(ctx, pianoBuffersRef.current, frequency, now, duration, dest, level);
     } else if (inst === 'synth1') {
       // Classic square wave synth with filter - SHARPER ATTACK
       const oscillator = ctx.createOscillator();
@@ -3367,7 +3406,7 @@ const MusicSequencer = () => {
   }, [isPlaying]);
   
   // Controls
-  const handlePlay = () => {
+  const handlePlay = async () => {
     if (audioContextRef.current.state === 'suspended') {
       audioContextRef.current.resume();
     }
@@ -3375,6 +3414,7 @@ const MusicSequencer = () => {
     if (typeof Tone !== 'undefined' && Tone.context.state !== 'running') {
       Tone.start();
     }
+    try { await ensureSelectedSamples(); } catch (e) { alert(e.message); return; }
     setIsPlaying(true);
     // Auto-scroll to notes when play is pressed
     scrollToNotes(melodyGrid);
@@ -4690,6 +4730,7 @@ const MusicSequencer = () => {
     setIsExporting(true);
     
     try {
+      await ensureSelectedSamples();
       const sampleRate = 44100;
       const totalDuration = (totalSteps * STEP_DURATION) + ([settings.reverb1, settings.reverb2, settings.reverbD].some(v => Number(v) > 0) ? 3.3 : 1); // Add 1 second for tail
       const offlineCtx = new OfflineAudioContext(2, Math.ceil(sampleRate * totalDuration), sampleRate);
@@ -4720,35 +4761,10 @@ const MusicSequencer = () => {
             // Create synth sound based on instrument
             if (EXTRA_INSTRUMENTS[voiceInst]) {
               playExtraInstrument(offlineCtx, voiceInst, frequency, stepTime, duration, masterGain, volume);
+            } else if (SAMPLED_INSTRUMENTS[voiceInst]) {
+              playRecordedInstrument(offlineCtx, recordedBuffers.current[voiceInst], SAMPLED_INSTRUMENTS[voiceInst].midi, frequency, stepTime, duration, masterGain, voiceLevel);
             } else if (voiceInst === 'piano') {
-              if (playPianoBuffer(offlineCtx, pianoBuffersRef.current, frequency, stepTime, duration, masterGain, voiceLevel)) continue;
-              // Synthesized fallback
-              const osc1 = offlineCtx.createOscillator();
-              const osc2 = offlineCtx.createOscillator();
-              const osc3 = offlineCtx.createOscillator();
-              const gain = offlineCtx.createGain();
-              const filter = offlineCtx.createBiquadFilter();
-              
-              osc1.type = 'sine'; osc1.frequency.setValueAtTime(frequency, stepTime);
-              osc2.type = 'sine'; osc2.frequency.setValueAtTime(frequency * 2, stepTime);
-              osc3.type = 'sine'; osc3.frequency.setValueAtTime(frequency * 3, stepTime);
-              
-              const g1 = offlineCtx.createGain(); const g2 = offlineCtx.createGain(); const g3 = offlineCtx.createGain();
-              g1.gain.setValueAtTime(0.6, stepTime);
-              g2.gain.setValueAtTime(0.25, stepTime);
-              g3.gain.setValueAtTime(0.1, stepTime);
-              
-              filter.type = 'lowpass'; filter.frequency.setValueAtTime(4000, stepTime);
-              filter.frequency.exponentialRampToValueAtTime(2500, stepTime + Math.min(duration, 0.3)); filter.Q.value = 1;
-              
-              applySustainEnvelope(gain.gain, volume, stepTime, duration, 0.003);
-              
-              osc1.connect(g1); osc2.connect(g2); osc3.connect(g3);
-              g1.connect(filter); g2.connect(filter); g3.connect(filter);
-              filter.connect(gain); gain.connect(masterGain);
-              
-              osc1.start(stepTime); osc2.start(stepTime); osc3.start(stepTime);
-              osc1.stop(stepTime + duration + 0.1); osc2.stop(stepTime + duration + 0.1); osc3.stop(stepTime + duration + 0.1);
+              playPianoBuffer(offlineCtx, pianoBuffersRef.current, frequency, stepTime, duration, masterGain, voiceLevel);
             } else if (voiceInst === 'synth1') {
               const osc = offlineCtx.createOscillator();
               const gain = offlineCtx.createGain();
@@ -5155,6 +5171,13 @@ const MusicSequencer = () => {
                 <optgroup label="Piano">
                   <option value="piano">🎹 Piano {pianoReady ? '✓' : pianoLoading ? '⏳' : ''}</option>
                 </optgroup>
+                {[...new Set(SAMPLE_CATALOG.map(x=>x.group))].map(group => (
+                  <optgroup key={'samples-'+group} label={'Sampled '+group}>
+                    {SAMPLE_CATALOG.filter(x=>x.group===group).map(x=>(
+                      <option key={x.id} value={x.id}>{x.label} {recordedStatus[x.id]==='ready'?'✓':recordedStatus[x.id]==='loading'?'⏳':recordedStatus[x.id]==='error'?'⚠':''}</option>
+                    ))}
+                  </optgroup>
+                ))}
                 <optgroup label="Basic Synths">
                   <option value="synth1">Square Lead</option>
                   <option value="synth2">Saw Lead</option>
