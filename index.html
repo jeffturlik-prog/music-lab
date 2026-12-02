@@ -225,7 +225,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = 'v18-dev.1';
+const APP_VERSION = 'v18-dev.2';
 
 
 // ---------- Master bus ----------
@@ -237,6 +237,27 @@ const DEFAULT_VOICE2 = 'synth_poly';
 const CHROMATIC_COLORS = ['#D13F5C','#E5624A','#E89A50','#E8B84A','#E8DA4E','#9CC84B','#68A65F','#3A8470','#3B5F9E','#5A3ACB','#9B4BB8','#D95FB0'];
 
 // Deterministic stereo impulse response shared by live and offline rendering.
+const playPianoBuffer = (ctx, buffers, frequency, now, duration, dest, level) => {
+  if (!Object.keys(buffers).length) return false;
+        const midi = Math.round(12 * Math.log2(frequency / 440) + 69);
+        const bases = Object.keys(buffers).map(Number);
+        const baseMidi = bases.reduce((a, b) => Math.abs(b - midi) < Math.abs(a - midi) ? b : a);
+        const src = ctx.createBufferSource();
+        src.buffer = buffers[baseMidi];
+        src.playbackRate.value = Math.pow(2, (midi - baseMidi) / 12);
+        const g = ctx.createGain();
+        const peak = 0.55 * Math.min(1.5, Math.max(level, 0.0001));
+        const tOff = Math.max(now + 0.04, now + duration);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(peak, now + 0.002);
+        g.gain.setValueAtTime(peak, tOff);
+        g.gain.setTargetAtTime(0.0001, tOff, 0.12); // damper
+        src.connect(g); g.connect(dest);
+        src.start(now);
+        src.stop(tOff + 1.2);
+
+  return true;
+};
 const buildTrackReverb = (ctx, destination, impulse, amount = 0) => {
   const input = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
   const convolver = ctx.createConvolver();
@@ -1381,12 +1402,12 @@ const MusicSequencer = () => {
       pianoSamplerRef.current = { loading: true };
       const base = "https://tonejs.github.io/audio/salamander/";
       const files = Object.fromEntries([2,3,4,5,6].flatMap(o => ['C','Ds','Fs','A'].map((n,i) => [12*(o+1)+i*3, n+o+'.mp3'])));
-      Promise.all(Object.entries(files).map(([midi, f]) =>
+      Promise.allSettled(Object.entries(files).map(([midi, f]) =>
         fetch(base + f).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
           .then(ab => new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej)))
           .then(buf => { pianoBuffersRef.current[midi] = buf; })
       )).then(() => {
-        setPianoReady(true);
+        setPianoReady(Object.keys(pianoBuffersRef.current).length > 0);
         setPianoLoading(false);
       }).catch(err => {
         console.error('Piano loading error:', err);
@@ -1660,25 +1681,7 @@ const MusicSequencer = () => {
     }
     
     if (inst === 'piano') {
-      // Sampled grand piano, pitch-shifted from the nearest of 4 recorded notes
-      if (pianoReady && Object.keys(pianoBuffersRef.current).length) {
-        const midi = Math.round(12 * Math.log2(frequency / 440) + 69);
-        const bases = Object.keys(pianoBuffersRef.current).map(Number);
-        const baseMidi = bases.reduce((a, b) => Math.abs(b - midi) < Math.abs(a - midi) ? b : a);
-        const src = ctx.createBufferSource();
-        src.buffer = pianoBuffersRef.current[baseMidi];
-        src.playbackRate.value = Math.pow(2, (midi - baseMidi) / 12);
-        const g = ctx.createGain();
-        const peak = 0.55 * Math.min(1.5, Math.max(level, 0.0001));
-        const tOff = Math.max(now + 0.04, now + duration);
-        g.gain.setValueAtTime(0.0001, now);
-        g.gain.linearRampToValueAtTime(peak, now + 0.002);
-        g.gain.setValueAtTime(peak, tOff);
-        g.gain.setTargetAtTime(0.0001, tOff, 0.12); // damper
-        src.connect(g); g.connect(dest);
-        src.start(now);
-        src.stop(tOff + 1.2);
-      } else {
+      if (playPianoBuffer(ctx, pianoBuffersRef.current, frequency, now, duration, dest, level)) { return; } else {
         // Fallback: Synthesized piano sound
         const osc1 = ctx.createOscillator();
         const osc2 = ctx.createOscillator();
@@ -4718,7 +4721,8 @@ const MusicSequencer = () => {
             if (EXTRA_INSTRUMENTS[voiceInst]) {
               playExtraInstrument(offlineCtx, voiceInst, frequency, stepTime, duration, masterGain, volume);
             } else if (voiceInst === 'piano') {
-              // Synthesized piano for WAV export
+              if (playPianoBuffer(offlineCtx, pianoBuffersRef.current, frequency, stepTime, duration, masterGain, voiceLevel)) continue;
+              // Synthesized fallback
               const osc1 = offlineCtx.createOscillator();
               const osc2 = offlineCtx.createOscillator();
               const osc3 = offlineCtx.createOscillator();
