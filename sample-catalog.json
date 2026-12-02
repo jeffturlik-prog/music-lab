@@ -110,5 +110,40 @@
     "group": "Keyboards",
     "page": "roland-d-20-funky-clav-c3",
     "midi": 48
+  },
+  {
+    "id": "fws_woodblock",
+    "label": "Woodblock",
+    "group": "Percussion",
+    "page": "roland-sc-88-wood-block",
+    "midi": 60
+  },
+  {
+    "id": "fws_claves",
+    "label": "Claves",
+    "group": "Percussion",
+    "page": "roland-sc-88-claves",
+    "midi": 60
+  },
+  {
+    "id": "fws_cowbell",
+    "label": "Cowbell",
+    "group": "Percussion",
+    "page": "roland-sc-88-cowbell",
+    "midi": 60
+  },
+  {
+    "id": "fws_tambourine",
+    "label": "Tambourine",
+    "group": "Percussion",
+    "page": "roland-sc-88-tambourine",
+    "midi": 60
+  },
+  {
+    "id": "fws_triangle",
+    "label": "Triangle Percussion",
+    "group": "Percussion",
+    "page": "triangle-open",
+    "midi": 60
   }
 ]
