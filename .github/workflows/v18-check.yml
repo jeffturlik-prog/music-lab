@@ -1,0 +1,64 @@
+name: Validate and package v18
+on:
+  push:
+    branches: [v18-development]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acquire WAV assets
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, urllib.request, urllib.parse, wave, html
+          base = 'https://freewavesamples.com/'
+          dest = pathlib.Path('samples')
+          dest.mkdir(exist_ok=True)
+          for item in json.loads(pathlib.Path('sample-catalog.json').read_text()):
+              def get(url):
+                  req = urllib.request.Request(url, headers={'User-Agent':'JT Music Sequencer sample acquisition'})
+                  with urllib.request.urlopen(req, timeout=45) as r:
+                      return r.read()
+              page = get(base + item['page']).decode('utf-8')
+              links = re.findall(r'href=["\x27]([^"\x27]+\.wav(?:\?[^"\x27]*)?)["\x27]',page,re.I)
+              if not links:
+                  raise RuntimeError('Missing WAV link: '+item['page'])
+              url = urllib.parse.urljoin(base,html.unescape(links[0]))
+              if urllib.parse.urlparse(url).hostname not in ('freewavesamples.com','www.freewavesamples.com'):
+                  raise RuntimeError('Unexpected sample host: '+url)
+              path = dest / (item['id']+'.wav')
+              path.write_bytes(get(url))
+              with wave.open(str(path),'rb') as w:
+                  assert w.getnframes() > 1000 and w.getframerate() > 0
+              print(item['id'],path.stat().st_size)
+          PY
+      - name: Check JSX syntax
+        run: |
+          npm install --no-save @babel/parser
+          node - <<'JS'
+          const fs = require('fs'), parser = require('@babel/parser');
+          const html=fs.readFileSync('index.html','utf8');
+          const match=html.match(/<script\b[^>]*type=["']text\/babel["'][^>]*>([\s\S]*?)<\/script>/);
+          if (!match) throw Error('No Babel script');
+          parser.parse(match[1],{sourceType:'script',plugins:['jsx']});
+          console.log('JSX parsed');
+          JS
+      - name: Commit validated WAV files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add samples/
+          if ! git diff --cached --quiet; then
+            git commit -m "Add validated Free Wave Samples audio assets"
+            git push origin HEAD:v18-development
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v18-site
+          path: |
+            index.html
+            samples/
+            sample-catalog.json

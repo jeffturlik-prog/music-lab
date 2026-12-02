@@ -1,0 +1,114 @@
+[
+  {
+    "id": "fws_flute",
+    "label": "Flute · Roland U-110",
+    "group": "Winds",
+    "page": "roland-u-110-flute-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_cello",
+    "label": "Cello · Roland SC-88",
+    "group": "Strings",
+    "page": "roland-sc-88-cello-c3",
+    "midi": 48
+  },
+  {
+    "id": "fws_contrabass",
+    "label": "Contrabass · Roland SC-88",
+    "group": "Strings",
+    "page": "roland-sc-88-contrabass-c2",
+    "midi": 36
+  },
+  {
+    "id": "fws_pizzicato",
+    "label": "Pizzicato strings · Roland JV-2080",
+    "group": "Strings",
+    "page": "roland-jv-2080-pizzicatostr-c5",
+    "midi": 72
+  },
+  {
+    "id": "fws_horn",
+    "label": "French horn · Roland SC-88",
+    "group": "Brass",
+    "page": "roland-sc-88-french-horn-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_mutedtrumpet",
+    "label": "Muted trumpet · Roland SC-88",
+    "group": "Brass",
+    "page": "roland-sc-88-muted-trumpet-c5",
+    "midi": 72
+  },
+  {
+    "id": "fws_trumpet",
+    "label": "Soft trumpet · Roland U-110",
+    "group": "Brass",
+    "page": "roland-u-110-soft-trumpet-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_marimba",
+    "label": "Marimba · Roland SC-88",
+    "group": "Mallets",
+    "page": "roland-sc-88-marimba-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_shamisen",
+    "label": "Shamisen · Roland SC-88",
+    "group": "World",
+    "page": "roland-sc-88-shamisen-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_choir",
+    "label": "Choir · Roland U-110",
+    "group": "Vocal",
+    "page": "roland-u-110-choir-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_oboe",
+    "label": "Sweet oboe · Korg 01/W",
+    "group": "Winds",
+    "page": "korg-01w-sweet-oboe-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_ocarina",
+    "label": "Ocarina · Yamaha TG100",
+    "group": "World",
+    "page": "yamaha-tg100-ocarina-c5",
+    "midi": 72
+  },
+  {
+    "id": "fws_ep",
+    "label": "Electric piano · Yamaha FS1r",
+    "group": "Keyboards",
+    "page": "yamaha-fs1r-ep-wide-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_pipeorgan",
+    "label": "Pipe organ · Korg DW-8000",
+    "group": "Keyboards",
+    "page": "korg-dw-8000-pipe-organ-c3",
+    "midi": 48
+  },
+  {
+    "id": "fws_harpsichord",
+    "label": "Harpsichord · Roland D-20",
+    "group": "Keyboards",
+    "page": "roland-d-20-rich-harpsichord-c4",
+    "midi": 60
+  },
+  {
+    "id": "fws_clav",
+    "label": "Clav · Roland D-20",
+    "group": "Keyboards",
+    "page": "roland-d-20-funky-clav-c3",
+    "midi": 48
+  }
+]
