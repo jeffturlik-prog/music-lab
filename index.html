@@ -1532,7 +1532,7 @@ const MusicSequencer = () => {
   };
 
   // Update CSS custom properties when zoom changes
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     document.documentElement.style.setProperty('--note-height', `${16 * verticalZoom}px`);
     document.documentElement.style.setProperty('--drum-height', `${40 * verticalZoom}px`);
     document.documentElement.style.setProperty('--cell-width', `${14 * zoom}px`);
@@ -5723,7 +5723,7 @@ const MusicSequencer = () => {
     return (
       <div key={voiceNo} {...wrapProps}>
         {header}
-            <div key={'editor-'+voiceNo} data-voice-editor={voiceNo} ref={scrollRef} className="relative overflow-auto border-2 border-gray-300 rounded-lg grid-sync-scroll" style={{ height: `${fold ? Math.max(48, Math.min(melodyHeight, vRows.length * 16 * verticalZoom + 22)) : melodyHeight}px` }}>
+            <div key={'editor-'+voiceNo} data-voice-editor={voiceNo} onScroll={e=>{trackScrollRef.current[voiceNo]=e.currentTarget.scrollTop;}} ref={scrollRef} className="relative overflow-auto border-2 border-gray-300 rounded-lg grid-sync-scroll" style={{ height: `${fold ? Math.max(48, Math.min(melodyHeight, vRows.length * 16 * verticalZoom + 22)) : melodyHeight}px` }}>
               <div className="flex">
                 <div className="sticky left-0 bg-gray-100 z-10 border-r-2 border-gray-300 w-20 flex-shrink-0">
                   {vRows.map((rowIndex) => {
@@ -5786,6 +5786,7 @@ const MusicSequencer = () => {
                           return (
                             <div
                               key={colIndex}
+                              data-note-row={rowIndex} data-note-col={colIndex} data-note-start={cell?.start?'true':undefined}
                               onMouseDown={(e) => handleMelodyMouseDown(rowIndex, colIndex, e)}
                               onMouseMove={(e) => handleMelodyMouseMove(rowIndex, colIndex, e)}
                               onDoubleClick={(e) => handleMelodyDoubleClick(rowIndex, colIndex, e)}
@@ -5854,7 +5855,7 @@ const MusicSequencer = () => {
             
             {!slimMode && <div className="h-6 w-px bg-white opacity-30" />}
             
-            <button title="Connect a MIDI keyboard" className="text-xs px-1 rounded bg-indigo-700 text-white" onClick={connectMidi}>{midiStatus}</button>
+            <button aria-label="Connect external MIDI" title="Connect a MIDI keyboard" className="text-xs px-1 rounded bg-indigo-700 text-white" onClick={connectMidi}>{midiStatus}</button>
             <button aria-label="Computer keyboard piano" aria-pressed={computerKeys} title="Computer keys: A–; white notes, W E T Y U O P black notes; Z/X octave" className={`text-xs px-2 py-1 rounded ${computerKeys?'bg-green-600':'bg-indigo-700'} text-white`} onClick={toggleComputerKeys}>Keys {computerKeys?'C'+keyboardOctave:'Off'}</button>
             {/* Playback */}
             <button onClick={handleRewind} data-tip="Rewind to beginning (↑)" aria-label="Rewind to beginning" className={`bg-white text-indigo-600 rounded-md font-semibold hover:bg-indigo-50 transition-all shadow-sm ${slimMode ? 'p-1' : 'p-2'}`}>
