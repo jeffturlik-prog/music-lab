@@ -22,6 +22,20 @@ var LZString=function(){var r=String.fromCharCode,o="ABCDEFGHIJKLMNOPQRSTUVWXYZa
         /* Ensure note labels and grid rows have exact same height - uses CSS vars for zoom */
         :root { --note-height: 16px; --drum-height: 40px; --cell-width: 14px; }
         .note-row { height: var(--note-height); min-height: var(--note-height); max-height: var(--note-height); }
+        .sparse-note-row {
+            position: relative; flex: none; cursor: pointer; user-select: none;
+            background-image:
+                repeating-linear-gradient(to right, transparent 0, transparent max(0px, calc(var(--measure-width) - 2px)), #6b7280 max(0px, calc(var(--measure-width) - 2px)), #6b7280 var(--measure-width)),
+                repeating-linear-gradient(to right, transparent 0, transparent max(0px, calc(var(--beat-width) - 1px)), #d1d5db max(0px, calc(var(--beat-width) - 1px)), #d1d5db var(--beat-width)),
+                repeating-linear-gradient(to right, transparent 0, transparent max(0px, calc(var(--cell-width) - 1px)), #f3f4f6 max(0px, calc(var(--cell-width) - 1px)), #f3f4f6 var(--cell-width));
+        }
+        .sparse-note-row > * { pointer-events: none; }
+        .sparse-note-row:not(:hover) > .empty-cell-hover { display: none; }
+        .sparse-note-cell { position: absolute; top: 0; bottom: 0; width: var(--cell-width); }
+        .note-playhead { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 1; }
+        .project-title-input { background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.55); border-radius: 5px; padding: 5px 9px; min-width: 0; }
+        .project-title-input:focus { outline: 2px solid #c7d2fe; background: rgba(255,255,255,.23); }
+        .project-title-input::placeholder { color: rgba(255,255,255,.85); }
         .drum-row { height: var(--drum-height); min-height: var(--drum-height); max-height: var(--drum-height); }
         
         /* Styled tooltips */
@@ -225,7 +239,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = 'v21-preview.1';
+const APP_VERSION = 'v21.1';
 
 
 // ---------- Master bus ----------
@@ -1554,7 +1568,9 @@ const MusicSequencer = () => {
     document.documentElement.style.setProperty('--note-height', `${16 * verticalZoom}px`);
     document.documentElement.style.setProperty('--drum-height', `${40 * verticalZoom}px`);
     document.documentElement.style.setProperty('--cell-width', `${14 * zoom}px`);
-  }, [zoom,verticalZoom]);
+    document.documentElement.style.setProperty('--beat-width', `${14 * zoom * gridSubdivision}px`);
+    document.documentElement.style.setProperty('--measure-width', `${14 * zoom * gridSubdivision * beatsPerMeasure}px`);
+  }, [zoom,verticalZoom,gridSubdivision,beatsPerMeasure]);
   
   // Update loop when grid size changes
   useEffect(() => {
@@ -2640,6 +2656,17 @@ const MusicSequencer = () => {
     setSelectedMelodyNotes(prev => { const n = new Set(prev); n.delete(`${row}-${startCol}`); return n; });
   };
   
+  // The row is the hit surface, even when no note element exists at a step.
+  const getMelodyCellRect = (row, col, e) => {
+    const width = e.currentTarget.getBoundingClientRect().width / Math.max(1, melodyGrid[row].length);
+    const left = e.currentTarget.getBoundingClientRect().left + col * width;
+    return { left, width };
+  };
+  const logicalMelodyCol = (row, e) => {
+    const rect=e.currentTarget.getBoundingClientRect(), count=row.length;
+    if(!count || !rect.width)return null;
+    return Math.max(0,Math.min(count-1,Math.floor((e.clientX-rect.left)*count/rect.width)));
+  };
   const handleMelodyMouseDown = (row, col, e) => {
     // Check for shift key for selection mode
     if (e.shiftKey) {
@@ -2709,12 +2736,12 @@ const MusicSequencer = () => {
     
     const noteLength = noteCell.length;
     const endCol = startCol + noteLength - 1;
-    const cellRect = e.target.getBoundingClientRect();
+    const cellRect = getMelodyCellRect(row,col,e);
     const clickX = e.clientX - cellRect.left;
     const cellWidth = cellRect.width;
     const isAtEndEdge = col === endCol && clickX > cellWidth * 0.7;
     
-    if (isAtEndEdge || (hoverCell?.edge === 'end' && col === endCol)) {
+    if (isAtEndEdge || (hoverCell?.edge === 'end' && hoverCell.row===row && hoverCell.col===col && col === endCol)) {
       setIsResizing(true);
       setResizeStart({ row, col: startCol, originalLength: noteLength });
     } else {
@@ -2812,7 +2839,7 @@ const MusicSequencer = () => {
     }
     
     if (!cell) {
-      setHoverCell({ row, col, edge: 'empty' });
+      setHoverCell(p=>p?.row===row&&p?.col===col&&p?.edge==='empty'?p:{row,col,edge:'empty'});
       return;
     }
     
@@ -2827,12 +2854,13 @@ const MusicSequencer = () => {
     const noteCell = melodyGrid[row][startCol];
     const noteLength = noteCell.length;
     const endCol = startCol + noteLength - 1;
-    const cellRect = e.target.getBoundingClientRect();
+    const cellRect = getMelodyCellRect(row,col,e);
     const mouseX = e.clientX - cellRect.left;
     const cellWidth = cellRect.width;
     const isNearEnd = col === endCol && mouseX > cellWidth * 0.7;
     
-    setHoverCell({ row, col, edge: isNearEnd ? 'end' : (cell.start ? 'start' : 'body') });
+    const edge=isNearEnd?'end':(cell.start?'start':'body');
+    setHoverCell(p=>p?.row===row&&p?.col===col&&p?.edge===edge?p:{row,col,edge});
   };
   
   const handleMouseUp = useCallback(() => {
@@ -3189,14 +3217,19 @@ const MusicSequencer = () => {
   }, [handleKeyDown]);
   
   useEffect(()=>{
+    let frame=0,h=0,v=0;
     const pinch=e=>{
       if(!e.ctrlKey||!e.target.closest('.grid-sync-scroll'))return;
       e.preventDefault();
-      const setter=e.shiftKey?setVerticalZoom:setZoom;
-      setter(v=>Math.max(0.1,Math.min(4,v*Math.exp(-e.deltaY*0.008))));
+      if(e.shiftKey)v+=e.deltaY;else h+=e.deltaY;
+      if(!frame)frame=requestAnimationFrame(()=>{
+        frame=0;const dx=h,dy=v;h=v=0;
+        if(dx)setZoom(z=>Math.max(0.1,Math.min(4,z*Math.exp(-dx*0.008))));
+        if(dy)setVerticalZoom(z=>Math.max(0.1,Math.min(4,z*Math.exp(-dy*0.008))));
+      });
     };
     window.addEventListener('wheel',pinch,{passive:false});
-    return()=>window.removeEventListener('wheel',pinch);
+    return()=>{window.removeEventListener('wheel',pinch);if(frame)cancelAnimationFrame(frame);};
   },[]);
   // Drum editing - Chrome Music Lab style with drag to paint multiple notes
   const handleDrumMouseDown = (row, col, e) => {
@@ -3309,7 +3342,7 @@ const MusicSequencer = () => {
   const STEP_DURATION = (60 / settings.bpm) / gridSubdivision;
   
   // Scheduler parameters for accurate timing
-  const scheduleAheadTime = 0.1; // How far ahead to schedule audio (in seconds)
+  const scheduleAheadTime = 0.20; // How far ahead to schedule audio (in seconds)
   const lookAheadInterval = 25; // How often to check for scheduling (in ms)
   
   // The scheduler function that runs in a tight loop
@@ -3383,13 +3416,13 @@ const MusicSequencer = () => {
     
     // If the playhead is going off the right edge, scroll to follow
     if (stepPosition > scrollLeft + containerWidth - 100) {
-      container.scrollTo({ left: stepPosition - 200, behavior: 'smooth' });
+      container.scrollTo({ left: Math.max(0,stepPosition - 200), behavior: 'auto' });
     }
     // If we're at start or loop start, scroll to beginning
-    if (currentStep === 0 || currentStep === loopStart) {
-      container.scrollTo({ left: 0, behavior: 'smooth' });
+    if (currentStep === 0 || (loopEnabled && currentStep === loopStart)) {
+      container.scrollTo({ left: currentStep===0?0:Math.max(0,currentStep*cellWidth-40), behavior: 'auto' });
     }
-  }, [currentStep, isPlaying, zoom, loopStart]);
+  }, [currentStep, isPlaying, zoom, loopStart, loopEnabled]);
   
   React.useLayoutEffect(()=>{
     for(const v of trackIds){
@@ -3481,16 +3514,17 @@ const MusicSequencer = () => {
       // Initialize timing
       isPlayingRef.current = true;
       currentStepRef.current = currentStep;
-      nextStepTimeRef.current = ctx.currentTime;
+      nextStepTimeRef.current = ctx.currentTime + 0.03;
       midiClockRef.current={step:currentStep,time:nextStepTimeRef.current};
       
       // Worker tick handler - calls the latest scheduler via ref
       const onTick = () => schedulerRef.current();
       worker.onmessage = onTick;
+      stepQueueRef.current = [];
+      schedulerRef.current();
       worker.postMessage('start');
       
       // Playhead follows the audio clock, independent of how heavy React renders are
-      stepQueueRef.current = [];
       let raf = 0;
       const tickUI = () => {
         const q = stepQueueRef.current;
@@ -4513,10 +4547,12 @@ const MusicSequencer = () => {
   };
 
   // Save/Load
+  const songTitle = () => projectName.trim() || 'My Song';
+  const songFilename = () => songTitle().replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/[. ]+$/,'') || 'My Song';
   const handleSave = () => {
     const project = {
       v: 3, // Version 3 includes additional tracks
-      name: projectName,
+      name: songTitle(),
       melody: voice1Grid,
       melody2: voice2Grid,
       trackGrids: trackGrids,
@@ -4533,7 +4569,7 @@ const MusicSequencer = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${projectName.replace(/[^a-z0-9]/gi, '_')}.json`;
+    a.download = `${songFilename()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -4669,7 +4705,7 @@ const MusicSequencer = () => {
     try {
       const project = {
         v: 3,
-        name: projectName,
+        name: songTitle(),
         melody: voice1Grid,
         melody2: voice2Grid,
       trackGrids: trackGrids,
@@ -4754,7 +4790,7 @@ const MusicSequencer = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${projectName}.mid`;
+    a.download = `${songFilename()}.mid`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -5311,7 +5347,7 @@ const MusicSequencer = () => {
       const url = URL.createObjectURL(wavBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${projectName}.wav`;
+      a.download = `${songFilename()}.wav`;
       a.click();
       URL.revokeObjectURL(url);
       
@@ -5576,7 +5612,7 @@ const MusicSequencer = () => {
                             onMouseDown={(e) => handleDrumMouseDown(rowIndex, colIndex, e)}
                             onMouseMove={e => handleDrumMouseEnter(rowIndex, colIndex,e)}
                             className={`
-                              drum-row flex-shrink-0 cursor-pointer transition-all border-b border-b-gray-200 select-none
+                              drum-row flex-shrink-0 cursor-pointer border-b border-b-gray-200 select-none
                               ${isSelectedForDelete ? 'bg-red-500 hover:bg-red-600' :
                                 isOn ? 'bg-orange-500 hover:bg-orange-600' : 'bg-white hover:bg-orange-100'}
                               ${isActive ? 'ring-2 ring-yellow-400 ring-inset' : ''}
@@ -5790,77 +5826,50 @@ const MusicSequencer = () => {
                   })}
                 </div>
                 
-                <div className="flex-1">
-                  {vRows.map((rowIndex) => {
-                    const inScale = isNoteInScale(MELODY_ROWS - 1 - rowIndex);
-                    const noteInfo = getNoteInfo(MELODY_ROWS - 1 - rowIndex);
-                    const row = vGrid[rowIndex];
-                    
-                    return (
-                      <div key={rowIndex} className="flex">
-                        {row.map((cell, colIndex) => {
-                          const isActive = currentStep === colIndex && isPlaying;
-                          const isNote = cell && cell.start;
-                          const isNoteContinuation = cell && !cell.start;
-                          const isMeasureEnd = (colIndex + 1) % (beatsPerMeasure * gridSubdivision) === 0;
-                          const isBeatEnd = (colIndex + 1) % gridSubdivision === 0;
-                          
-                          // Check if this cell is in a drag-to-create preview
-                          const isDragPreview = isDraggingNew && dragNewStart && dragNewEnd && 
-                            rowIndex === dragNewStart.row &&
-                            colIndex >= Math.min(dragNewStart.col, dragNewEnd.col) &&
-                            colIndex <= Math.max(dragNewStart.col, dragNewEnd.col);
-                          const isDragStart = isDragPreview && colIndex === dragNewStart.col;
-                          
-                          // Check if this note is selected for deletion
-                          let isSelectedForDelete = false;
-                          if (cell) {
-                            let noteStart = colIndex;
-                            if (!cell.start) {
-                              // Find note start
-                              for (let c = colIndex - 1; c >= 0; c--) {
-                                if (vGrid[rowIndex][c]?.start) {
-                                  noteStart = c;
-                                  break;
-                                }
-                              }
-                            }
-                            isSelectedForDelete = isActiveVoice && selectedMelodyNotes.has(`${rowIndex}-${noteStart}`);
-                          }
-                          
-                          return (
-                            <div
-                              key={colIndex}
-                              data-note-row={rowIndex} data-note-col={colIndex} data-note-start={cell?.start?'true':undefined}
-                              onMouseDown={(e) => handleMelodyMouseDown(rowIndex, colIndex, e)}
-                              onMouseMove={(e) => handleMelodyMouseMove(rowIndex, colIndex, e)}
-                              onDoubleClick={(e) => handleMelodyDoubleClick(rowIndex, colIndex, e)}
-                              className={`
-                                note-row flex-shrink-0 transition-all border-b border-b-gray-200
-                                ${isSelectedForDelete ? 'bg-red-500 hover:bg-red-600' : 
-                                  isNote ? (inScale ? 'bg-indigo-500 hover:bg-indigo-600' : 'bg-gray-500 hover:bg-gray-600') : ''}
-                                ${isNoteContinuation && !isSelectedForDelete ? (inScale ? 'bg-indigo-400' : 'bg-gray-400') : ''}
-                                ${isDragStart ? 'bg-indigo-500' : isDragPreview ? 'bg-indigo-300' : ''}
-                                ${!cell && !isDragPreview ? (inScale ? 'hover:bg-indigo-100' : 'hover:bg-gray-100') : ''}
-                                ${isActive ? 'ring-2 ring-yellow-400 ring-inset' : ''}
-                                ${isMeasureEnd ? 'border-r-2 border-r-gray-500' : isBeatEnd ? 'border-r border-r-gray-300' : 'border-r border-r-gray-100'}
-                              `}
-                              style={{ 
-                                width: `${14 * zoom}px`,
-                                background: cell&&!isDragPreview?fractionalCellFill(row,colIndex,gridSubdivision,isSelectedForDelete?'#1d4ed8':CHROMATIC_COLORS[noteInfo.noteInOctave],noteInfo.noteName.includes('#')?'#f9fafb':'#fff'):(!isDragPreview?(noteInfo.noteName.includes('#')?'#f9fafb':'#fff'):undefined),
-                                opacity: isSelectedForDelete ? 1 : !cell ? (!inScale ? 0.3 : 1) : (!inScale ? 0.6 : 1),
-                                ...(vOct.has(rowIndex) ? { borderBottom: OCTAVE_LINE } : {}),
-                                ...(isSelectedForDelete ? { boxShadow: 'inset 0 0 0 2px #bfdbfe' } : (!isPlaying && colIndex === cursorStep) ? { boxShadow: 'inset 2px 0 0 #0ea5e9' } : {}),
-                                cursor: hoverCell?.row === rowIndex && hoverCell?.col === colIndex 
-                                  ? (hoverCell.edge === 'end' ? 'ew-resize' : hoverCell.edge === 'empty' ? 'pointer' : 'pointer')
-                                  : 'pointer'
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                    );
+                <div className="relative flex-shrink-0" style={{width:`calc(var(--cell-width) * ${totalSteps})`}}>
+                  {vRows.map(rowIndex=>{
+                    const row=vGrid[rowIndex];
+                    const noteInfo=getNoteInfo(MELODY_ROWS-1-rowIndex);
+                    const inScale=isNoteInScale(MELODY_ROWS-1-rowIndex);
+                    const background=noteInfo.noteName.includes('#')?'#f9fafb':'#fff';
+                    const preview=isActiveVoice&&isDraggingNew&&dragNewStart&&dragNewEnd&&dragNewStart.row===rowIndex;
+                    const previewStart=preview?Math.min(dragNewStart.col,dragNewEnd.col):-1;
+                    const previewEnd=preview?Math.max(dragNewStart.col,dragNewEnd.col):-1;
+                    const elements=[];
+                    let noteStart=-1;
+                    // Draw only occupied cells. The row itself supplies the grid and all pointer hit testing.
+                    for(let col=0;col<row.length;col++){
+                      const cell=row[col];
+                      if(!cell){noteStart=-1;continue;}
+                      if(cell.start)noteStart=col;
+                      const selected=isActiveVoice&&selectedMelodyNotes.has(`${rowIndex}-${noteStart}`);
+                      const color=selected?'#1d4ed8':CHROMATIC_COLORS[noteInfo.noteInOctave];
+                      const measureEnd=(col+1)%(beatsPerMeasure*gridSubdivision)===0;
+                      const beatEnd=(col+1)%gridSubdivision===0;
+                      elements.push(<div key={col} data-note-row={rowIndex} data-note-col={col} data-note-start={cell.start?'true':undefined}
+                        className="sparse-note-cell"
+                        style={{left:`calc(var(--cell-width) * ${col})`,background:fractionalCellFill(row,col,gridSubdivision,color,background),
+                          borderRight:measureEnd?'2px solid #6b7280':beatEnd?'1px solid #d1d5db':'1px solid #f3f4f6',
+                          opacity:selected||inScale?1:0.6,
+                          ...(selected?{boxShadow:'inset 0 0 0 2px #bfdbfe'}:{})}}/>);
+                    }
+                    const act=(handler,e)=>{
+                      const col=logicalMelodyCol(row,e);if(col!==null)handler(rowIndex,col,e);
+                    };
+                    return <div key={rowIndex} data-melody-row={rowIndex} className="note-row sparse-note-row"
+                      onMouseDown={e=>act(handleMelodyMouseDown,e)}
+                      onMouseMove={e=>act(handleMelodyMouseMove,e)}
+                      onDoubleClick={e=>act(handleMelodyDoubleClick,e)}
+                      style={{width:'100%',backgroundColor:inScale?background:'#fafafa',
+                        borderBottom:vOct.has(rowIndex)?OCTAVE_LINE:'1px solid #e5e7eb',
+                        cursor:isActiveVoice&&hoverCell?.row===rowIndex&&hoverCell.edge==='end'?'ew-resize':'pointer'}}>
+                      {elements}
+                      {isActiveVoice&&hoverCell?.row===rowIndex&&hoverCell.edge==='empty'&&!preview&&<div className="empty-cell-hover sparse-note-cell" style={{left:`calc(var(--cell-width) * ${hoverCell.col})`,backgroundColor:'rgba(99,102,241,.12)'}}/>}
+                      {preview&&<div className="absolute top-0 bottom-0 bg-indigo-300" style={{left:`calc(var(--cell-width) * ${previewStart})`,width:`calc(var(--cell-width) * ${previewEnd-previewStart+1})`,borderLeft:'2px solid #6366f1'}}/>}
+                    </div>;
                   })}
+                  <div className="note-playhead" aria-hidden="true" style={{left:`calc(var(--cell-width) * ${isPlaying?currentStep:cursorStep})`,width:isPlaying?'var(--cell-width)':'2px',
+                    boxShadow:isPlaying?'inset 0 0 0 2px #facc15':undefined,backgroundColor:isPlaying?'transparent':'#0ea5e9'}}/>
                 </div>
               </div>
             </div>
@@ -5893,9 +5902,14 @@ const MusicSequencer = () => {
             {/* Project name */}
             <input
               type="text"
+              aria-label="Song title"
+              title="Click to edit song title"
+              placeholder="My Song"
               value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              className={`font-bold bg-transparent border-none outline-none border-b border-transparent hover:border-white focus:border-white transition-colors ${slimMode ? 'text-sm w-24' : 'text-lg w-32'}`}
+              onChange={e=>setProjectName(e.target.value)}
+              onBlur={()=>setProjectName(songTitle())}
+              onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}}}
+              className={`project-title-input font-bold text-white ${slimMode ? 'text-sm w-36' : 'text-base w-52'}`}
             />
             
             {!slimMode && <div className="h-6 w-px bg-white opacity-30" />}
