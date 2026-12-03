@@ -6,7 +6,7 @@
     <title>JT Music Sequencer</title>
     <script crossorigin src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.28.5/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/tone@14.7.77/build/Tone.js"></script>
     <script>// LZ-String 1.5.0 (bundled for offline use)
@@ -225,7 +225,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = 'v20-preview.1';
+const APP_VERSION = 'v21-preview.1';
 
 
 // ---------- Master bus ----------
@@ -324,9 +324,12 @@ const buildTrackReverbs = (ctx, master, drums, settings = {}) => {
       data[i] = (seed / 2147483648 - 1) * Math.pow(1 - i / length, 3);
     }
   }
-  return { 1: buildTrackReverb(ctx, master, impulse, settings.reverb1),
-    2: buildTrackReverb(ctx, master, impulse, settings.reverb2),
-    D: buildTrackReverb(ctx, drums, impulse, settings.reverbD, 400) };
+  const buses={D:buildTrackReverb(ctx, drums, impulse, settings.reverbD, 400)};
+  for(let t=1;t<=MAX_MELODY_TRACKS;t++)Object.defineProperty(buses,t,{configurable:true,get(){
+    const bus=buildTrackReverb(ctx,master,impulse,settings['reverb'+t]);
+    Object.defineProperty(buses,t,{value:bus,enumerable:true});return bus;
+  }});
+  return buses;
 };
 const buildMasterChain = (ctx) => {
   // Melody bus -> low shelf -> gentle compressor -> makeup -> limiter
@@ -399,7 +402,7 @@ const getSatCurve = (k) => {
 
 // ===================== EXTRA MELODIC INSTRUMENTS (v17) =====================
 // All synthesized with the Web Audio API on whatever context is passed in, so the same
-// code drives live playback and the WAV export. Each voice is shaped like its real counterpart:
+// code drives live playback and the WAV export. Each track is shaped like its real counterpart:
 // partial ratios, decay times, vibrato and attack behaviour are modelled per instrument.
 const EXTRA_INSTRUMENTS = {
   pizz:          { label: 'Pizzicato Strings', icon: '🎻', group: 'Strings', vol: 0.34 },
@@ -949,6 +952,10 @@ const playAggressiveDrum = (ctx, kit, drumIndex, dest, now) => {
   }
 };
 
+const MAX_MELODY_TRACKS = 8;
+const trackInstrumentKey = t => t === 1 ? 'melodyInstrument' : t === 2 ? 'melody2Instrument' : 'melody'+t+'Instrument';
+const trackMixerKey = t => t === 1 ? 'melody' : 'melody'+t;
+const trackAccent = t => ['#6366f1','#0d9488','#a855f7','#2563eb','#db2777','#0891b2','#65a30d','#b45309'][t-1];
 const MusicSequencer = () => {
   // Core settings (keyRoot for transposable scales)
   const [settings, setSettings] = useState({
@@ -1231,37 +1238,47 @@ const MusicSequencer = () => {
   // Grid state
   // Two melody voices. "melodyGrid"/"setMelodyGrid" always mean the voice currently being edited,
   // so every editing handler works on whichever voice the pointer is over.
-  const [voice1Grid, setVoice1Grid] = useState(() => 
-    Array(MELODY_ROWS).fill(null).map(() => Array(totalSteps).fill(null))
-  );
-  const [voice2Grid, setVoice2Grid] = useState(() => 
-    Array(MELODY_ROWS).fill(null).map(() => Array(totalSteps).fill(null))
-  );
-  const [activeVoice, setActiveVoice] = useState(1);
-  const activeVoiceRef = useRef(1);
-  activeVoiceRef.current = activeVoice;
-  const voice1Ref = useRef(voice1Grid);
-  const voice2Ref = useRef(voice2Grid);
-  voice1Ref.current = voice1Grid;
-  voice2Ref.current = voice2Grid;
-  const melodyGrid = activeVoice === 2 ? voice2Grid : voice1Grid;
-  const otherGrid = activeVoice === 2 ? voice1Grid : voice2Grid;
-  const setMelodyGrid = useCallback((v) => (activeVoiceRef.current === 2 ? setVoice2Grid : setVoice1Grid)(v), []);
-  const setOtherVoiceGrid = useCallback((v) => (activeVoiceRef.current === 2 ? setVoice1Grid : setVoice2Grid)(v), []);
-  const [voice1Collapsed, setVoice1Collapsed] = useState(false);
-  const [voice2Collapsed, setVoice2Collapsed] = useState(false);
+  const blankTrack = () => Array.from({length:MELODY_ROWS},()=>Array(totalSteps).fill(null));
+  const [trackGrids,setTrackGridsState] = useState(()=>({1:blankTrack(),2:blankTrack()}));
+  const trackGridsRef=useRef(trackGrids);
+  const setTrackGrids=useCallback(update=>{
+    const next=typeof update==='function'?update(trackGridsRef.current):update;
+    trackGridsRef.current=next;setTrackGridsState(next);
+  },[]);
+  const trackIds=Object.keys(trackGrids).map(Number);
+  const setTrackGrid=useCallback((id,update)=>setTrackGrids(prev=>({...prev,[id]:typeof update==='function'?update(prev[id]):update})),[]);
+  const voice1Grid=trackGrids[1],voice2Grid=trackGrids[2];
+  const [activeVoice,setActiveVoice]=useState(1);
+  const activeVoiceRef=useRef(1);activeVoiceRef.current=activeVoice;
+  const melodyGrid=trackGrids[activeVoice]||voice1Grid;
+  const setMelodyGrid=useCallback(v=>setTrackGrid(activeVoiceRef.current,v),[]);
+  const [collapsedTracks,setCollapsedTracks]=useState({});
+  const [foldTracks,setFoldTracks]=useState({});
+  const trackEditorRefs=useRef(Object.fromEntries(Array.from({length:MAX_MELODY_TRACKS},(_,i)=>[i+1,{current:null}])));
+  const hiddenTracks=useRef(Object.fromEntries(Array.from({length:MAX_MELODY_TRACKS},(_,i)=>[i+1,{current:[]}]))); 
+  const getInstrument=t=>settings[trackInstrumentKey(t)]||(t===2?DEFAULT_VOICE2:'piano');
+  const getLevel=t=>mixerRef.current[trackMixerKey(t)]??1;
+  const addTrack=()=>{
+    if(trackIds.length>=MAX_MELODY_TRACKS||isPlaying)return;
+    const id=trackIds.length+1;
+    setTrackGrid(id,blankTrack());
+    setCollapsedTracks(p=>({...p,[id]:false}));setFoldTracks(p=>({...p,[id]:false}));
+    setMidiMode(p=>({...p,[id]:'grid'}));
+    setArrTracks(p=>({...p,['v'+id]:true}));
+    setActiveVoice(id);activeVoiceRef.current=id;lastTrackRef.current='melody';setLastTrack('melody');
+    saveSnapshot(trackGridsRef.current[1],trackGridsRef.current[2],drumGridRef.current);
+  };
   const [voiceCtl, setVoiceCtl] = useState({ mute1: false, mute2: false, muteD: false, solo1: false, solo2: false, soloD: false });
   const voiceCtlRef = useRef(voiceCtl);
   voiceCtlRef.current = voiceCtl;
-  // Track keys: 1 = Voice 1, 2 = Voice 2, 'D' = Drums. Solo silences every track that isn't soloed.
+  // Track keys: 1 = Track 1, 2 = Track 2, 'D' = Drums. Solo silences every track that isn't soloed.
   const voiceAudible = (v) => {
     const c = voiceCtlRef.current;
-    const anySolo = c.solo1 || c.solo2 || c.soloD;
+    const anySolo = Object.keys(c).some(k=>k.startsWith('solo')&&c[k]&&(k==='soloD'||trackGridsRef.current[Number(k.slice(4))]));
     return !c['mute' + v] && (!anySolo || c['solo' + v]);
   };
   const [drumCollapsed, setDrumCollapsed] = useState(false);
-  const [foldV1, setFoldV1] = useState(false);
-  const [foldV2, setFoldV2] = useState(false);
+
   const [lastTrack, setLastTrack] = useState('melody'); // which kind of track the pointer was last over
   const lastTrackRef = useRef('melody');
   lastTrackRef.current = lastTrack;
@@ -1289,7 +1306,7 @@ const MusicSequencer = () => {
     window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
   }, []);
-  const melody2GridContainerRef = useRef(null);
+  const melody2GridContainerRef = trackEditorRefs.current[2];
   useEffect(() => { setSelectedMelodyNotes(new Set()); }, [activeVoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const [drumGrid, setDrumGrid] = useState(() =>
     Array(DRUM_ROWS).fill(null).map(() => Array(totalSteps).fill(false))
@@ -1298,7 +1315,7 @@ const MusicSequencer = () => {
   const drumGridRef = useRef(drumGrid); drumGridRef.current=drumGrid;
   const [midiArm,setMidiArm]=useState(null);
   const midiArmRef=useRef(null);
-  const [midiMode,setMidiMode]=useState({1:'grid',2:'grid',D:'grid'});
+  const [midiMode,setMidiMode]=useState(Object.fromEntries([...Array.from({length:MAX_MELODY_TRACKS},(_,i)=>i+1),'D'].map(t=>[t,'grid'])));
   const [midiStatus,setMidiStatus]=useState('MIDI off');
   const midiAccessRef=useRef(null), midiEventRef=useRef(null), midiHeldRef=useRef(new Map());
   const midiClockRef=useRef(null), midiFinishRef=useRef(null);
@@ -1348,9 +1365,9 @@ const MusicSequencer = () => {
   const reverbSettingsRef = useRef(settings);
   reverbSettingsRef.current = settings;
   useEffect(() => {
-    for (const track of [1, 2, 'D']) trackReverbsRef.current?.[track]?.setAmount(settings['reverb' + track], true);
-  }, [settings.reverb1, settings.reverb2, settings.reverbD]);
-  const melodyGridContainerRef = useRef(null);
+    for (const track of [...trackIds, 'D']) trackReverbsRef.current?.[track]?.setAmount(settings['reverb' + track], true);
+  }, [settings,trackIds.length]);
+  const melodyGridContainerRef = trackEditorRefs.current[1];
   const drumGridContainerRef = useRef(null);
   // Strips that must always scroll horizontally together with the main grids
   const measureStripRef = useRef(null);
@@ -1428,6 +1445,7 @@ const MusicSequencer = () => {
     const initialSnapshot = {
       melody: JSON.parse(JSON.stringify(voice1Grid)),
       melody2: JSON.parse(JSON.stringify(voice2Grid)),
+      trackGrids: JSON.parse(JSON.stringify(trackGrids)),
       drums: JSON.parse(JSON.stringify(drumGrid)),
       res: gridResRef.current
     };
@@ -1490,10 +1508,10 @@ const MusicSequencer = () => {
   
   // Auto-load samples when sampled guitar instrument is selected
   useEffect(() => {
-    if ((settings.melodyInstrument === 'guitar_sampled' || settings.melody2Instrument === 'guitar_sampled') && !samplesLoaded && !samplesLoading) {
+    if (trackIds.map(getInstrument).includes('guitar_sampled') && !samplesLoaded && !samplesLoading) {
       loadGuitarSamples();
     }
-  }, [settings.melodyInstrument, settings.melody2Instrument, samplesLoaded, samplesLoading]);
+  }, [settings, trackIds.length, samplesLoaded, samplesLoading]);
   
   const loadPiano = () => {
     if (pianoSamplerRef.current) return pianoSamplerRef.current;
@@ -1519,12 +1537,12 @@ const MusicSequencer = () => {
   };
   useEffect(() => { loadPiano(); }, []);
   useEffect(() => {
-    for (const id of [settings.melodyInstrument,settings.melody2Instrument]) {
+    for (const id of trackIds.map(getInstrument)) {
       if (SAMPLED_INSTRUMENTS[id]) loadRecorded(id);
     }
-  }, [settings.melodyInstrument,settings.melody2Instrument]);
+  }, [settings,trackIds.length]);
   const ensureSelectedSamples = async () => {
-    const ids = [...new Set([settings.melodyInstrument,settings.melody2Instrument])];
+    const ids = [...new Set(trackIds.map(getInstrument))];
     for (const id of ids) {
       if (id === 'piano' && !(await loadPiano())) throw Error('Piano samples could not load. Check your internet connection.');
       if (SAMPLED_INSTRUMENTS[id] && !(await loadRecorded(id))) throw Error(SAMPLED_INSTRUMENTS[id].label+' samples are unavailable.');
@@ -1576,8 +1594,7 @@ const MusicSequencer = () => {
         canonRef.current = { ...(canonRef.current || {}), [canonKey]: canon, [viewKey]: view };
         return view;
       };
-      setVoice1Grid(prev => convertVoice(prev, 'canonMelody', 'viewMelody'));
-      setVoice2Grid(prev => convertVoice(prev, 'canonMelody2', 'viewMelody2'));
+      setTrackGrids(prev=>Object.fromEntries(Object.entries(prev).map(([id,g])=>[id,convertVoice(g,'canonTrack'+id,'viewTrack'+id)])));
       setDrumGrid(prev => {
         if (!prev || !prev[0]) return Array(DRUM_ROWS).fill(null).map(() => Array(totalSteps).fill(false));
         const snap = canonRef.current;
@@ -1656,8 +1673,7 @@ const MusicSequencer = () => {
       
       return newGrid;
     };
-    setVoice1Grid(prev => resizeVoice(prev, hiddenMelodyRef));
-    setVoice2Grid(prev => resizeVoice(prev, hiddenMelody2Ref));
+    setTrackGrids(prev=>Object.fromEntries(Object.entries(prev).map(([id,g])=>[id,resizeVoice(g,hiddenTracks.current[id])])));
     
     setDrumGrid(prev => {
       const newGrid = Array(DRUM_ROWS).fill(null).map(() => Array(totalSteps).fill(false));
@@ -1777,12 +1793,13 @@ const MusicSequencer = () => {
     const ctx = audioContextRef.current;
     if (!ctx) return;
     
-    const inst = voice === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
-    const level = ((voice === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1) * velocity;
+    const inst = reverbSettingsRef.current[trackInstrumentKey(voice)] || (voice===2?DEFAULT_VOICE2:'piano');
+    const level = (mixerRef.current[trackMixerKey(voice)] ?? 1) * velocity;
     const dest = destNode || trackReverbsRef.current?.[voice]?.input || masterGainRef.current;
     const now = startTime !== null ? startTime : ctx.currentTime;
     const { frequency } = getNoteInfo(noteIndex);
     const volume = (instrumentVolumes[inst] || 0.15) * level;
+    if(level<=0)return;
     
     // ADSR helper - sharper attacks across all synths
     const attack = 0.005; // 5ms attack for punch
@@ -1799,7 +1816,11 @@ const MusicSequencer = () => {
       return;
     }
     if (inst === 'piano') {
-      playPianoBuffer(ctx, pianoBuffersRef.current, frequency, now, duration, dest, level);
+      if(!playPianoBuffer(ctx,pianoBuffersRef.current,frequency,now,duration,dest,level)){
+        const osc=ctx.createOscillator(),g=ctx.createGain();osc.type='triangle';osc.frequency.value=frequency;
+        const end=now+Math.min(duration,0.6);g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(volume,now+0.01);g.gain.exponentialRampToValueAtTime(0.0001,end+0.08);
+        osc.connect(g);g.connect(dest);osc.start(now);osc.stop(end+0.1);
+      }
     } else if (inst === 'synth1') {
       // Classic square wave synth with filter - SHARPER ATTACK
       const oscillator = ctx.createOscillator();
@@ -2486,14 +2507,12 @@ const MusicSequencer = () => {
   const MAX_HISTORY = 11; // initial state + 10 undoable actions
   
   // newMelodyGrid is the voice being edited; otherVoice (optional) is the new state of the other voice
-  const saveToHistory = useCallback((newMelodyGrid, newDrumGrid, otherVoice) => {
-    const av = activeVoiceRef.current;
-    const v1 = av === 1 ? newMelodyGrid : (otherVoice || voice1Ref.current);
-    const v2 = av === 2 ? newMelodyGrid : (otherVoice || voice2Ref.current);
-    saveSnapshot(v1, v2, newDrumGrid);
-  }, []);
-  
-  const saveSnapshot = (v1, v2, newDrumGrid) => {
+  const saveToHistory = useCallback((newMelodyGrid,newDrumGrid)=>{
+    const g={...trackGridsRef.current,[activeVoiceRef.current]:newMelodyGrid};
+    saveSnapshot(g[1],g[2],newDrumGrid,g);
+  },[]);
+
+  const saveSnapshot = (v1, v2, newDrumGrid, all={...trackGridsRef.current,1:v1,2:v2}) => {
     const h = historyRef.current;
     const idx = historyIndexRef.current;
     
@@ -2504,6 +2523,7 @@ const MusicSequencer = () => {
     trimmed.push({
       melody: JSON.parse(JSON.stringify(v1)),
       melody2: JSON.parse(JSON.stringify(v2)),
+      trackGrids: JSON.parse(JSON.stringify(all)),
       drums: JSON.parse(JSON.stringify(newDrumGrid)),
       res: gridResRef.current // resolution this snapshot was taken at
     });
@@ -2537,8 +2557,12 @@ const MusicSequencer = () => {
       m2 = remapMelodyGrid(m2, res, cur, cols);
       d = remapDrumGrid(d, res, cur, cols);
     }
-    setVoice1Grid(m);
-    setVoice2Grid(m2);
+    let all=state.trackGrids?JSON.parse(JSON.stringify(state.trackGrids)):{1:m,2:m2};
+    if(res!==cur)all=Object.fromEntries(Object.entries(all).map(([id,g])=>[id,remapMelodyGrid(g,res,cur,m[0].length)]));
+    all[1]=m;all[2]=m2;
+    // Undo note edits without silently deleting lanes added later.
+    for(const id of Object.keys(trackGridsRef.current))if(!all[id])all[id]=Array.from({length:MELODY_ROWS},()=>Array(m[0].length).fill(null));
+    setTrackGrids(all);
     setDrumGrid(d);
     // Undo/redo can add or remove whole measures, so keep the measure count in step
     if (m[0]) {
@@ -2588,7 +2612,7 @@ const MusicSequencer = () => {
   const [showDrumMeasures, setShowDrumMeasures] = useState(false);
   const [voicePatterns, setVoicePatterns] = useState({1:false,2:false});
   const [voicePatternClip, setVoicePatternClip] = useState({});
-  const voicePattern1Ref = useRef(null), voicePattern2Ref = useRef(null);
+  const trackPatternRefs=useRef(Object.fromEntries(Array.from({length:MAX_MELODY_TRACKS},(_,i)=>[i+1,{current:null}])));
   
   // Melody grid resizable height
   const [melodyHeight, setMelodyHeight] = useState(450);
@@ -2899,7 +2923,7 @@ const MusicSequencer = () => {
   
   // Keyboard handler for delete, undo, redo, spacebar, arrows
   const handleKeyDown = useCallback((e) => {
-    if(keyboardHandlerRef.current?.(e,true)){e.preventDefault();return;}
+    if(e.defaultPrevented)return;
     // Ignore shortcuts while typing in a text/number field (tempo box, project name)
     if (e.target && e.target.matches && e.target.matches('input[type="text"], input[type="number"], textarea')) return;
     
@@ -2981,7 +3005,7 @@ const MusicSequencer = () => {
         setSelectedMelodyNotes(sel);
         setSelectedDrumNotes(new Set());
         setSelectionTarget('melody');
-        showToast(`Pasted ${sel.size} ${sel.size === 1 ? 'note' : 'notes'} into Voice ${activeVoiceRef.current}`);
+        showToast(`Pasted ${sel.size} ${sel.size === 1 ? 'note' : 'notes'} into Track ${activeVoiceRef.current}`);
       } else {
         const g = drumGrid.map(r => [...r]);
         const sel = new Set();
@@ -3299,9 +3323,9 @@ const MusicSequencer = () => {
       const time = nextStepTimeRef.current;
       
       // Schedule melody notes at this step (both voices, honoring mute/solo)
-      [1, 2].forEach(vn => {
+      Object.keys(trackGridsRef.current).map(Number).forEach(vn => {
         if (!voiceAudible(vn)) return;
-        const g = vn === 2 ? voice2Grid : voice1Grid;
+        const g = trackGridsRef.current[vn];
         for (let row = 0; row < Math.min(MELODY_ROWS, g.length); row++) {
           const cell = g[row] && g[row][step];
           if (cell && cell.start) {
@@ -3339,7 +3363,7 @@ const MusicSequencer = () => {
       // UI playhead is updated by an animation-frame loop at the moment the step is actually heard
       stepQueueRef.current.push({ time: nextStepTimeRef.current, step: nextStep });
     }
-  }, [voice1Grid, voice2Grid, drumGrid, STEP_DURATION, loopEnabled, loopStart, loopEnd, totalSteps, playMelodyNote, playDrumSound]);
+  }, [trackGrids, drumGrid, STEP_DURATION, loopEnabled, loopStart, loopEnd, totalSteps, playMelodyNote, playDrumSound]);
   
   const scheduleStep = useCallback(() => {
     // Legacy function - now handled by scheduler
@@ -3348,7 +3372,7 @@ const MusicSequencer = () => {
   // Auto-scroll horizontally during playback to follow the playhead
   // Also synchronize melody and drum grid scrolling
   useEffect(() => {
-    const container = melodyGridContainerRef.current || melody2GridContainerRef.current;
+    const container = trackEditorRefs.current[activeVoiceRef.current]?.current || melodyGridContainerRef.current || melody2GridContainerRef.current;
     if (!isPlaying || !container) return;
     
     const cellWidth = 14 * zoom;
@@ -3368,12 +3392,12 @@ const MusicSequencer = () => {
   }, [currentStep, isPlaying, zoom, loopStart]);
   
   React.useLayoutEffect(()=>{
-    for(const v of [1,2]){
-      if(v===1?voice1Collapsed:voice2Collapsed)continue;
-      const el=(v===1?melodyGridContainerRef:melody2GridContainerRef).current;
+    for(const v of trackIds){
+      if(collapsedTracks[v])continue;
+      const el=trackEditorRefs.current[v].current;
       if(!el)continue;
-      const grid=v===1?voice1Ref.current:voice2Ref.current;
-      const visible=getVisibleRowsFor(grid,v===1?foldV1:foldV2);
+      const grid=trackGrids[v];
+      const visible=getVisibleRowsFor(grid,foldTracks[v]);
       const occupied=visible.map((row,i)=>grid[row]?.some(Boolean)?i:-1).filter(i=>i>=0);
       let top=trackScrollRef.current[v]||0;
       const height=16*verticalZoom;
@@ -3382,7 +3406,7 @@ const MusicSequencer = () => {
       }
       el.scrollTop=top;
     }
-  },[voice1Collapsed,voice2Collapsed,foldV1,foldV2,verticalZoom,settings.scale]);
+  },[collapsedTracks,foldTracks,trackIds.length,verticalZoom,settings.scale]);
   // Keep ALL horizontally scrolling areas moving together: melody grid, drum grid,
   // timeline, loop region, Melody Phrases and Drum Patterns strips.
   useEffect(() => {
@@ -3398,13 +3422,12 @@ const MusicSequencer = () => {
     window.addEventListener('resize', updateScrollbarSpace);
     
     const els = [
-      melodyGridContainerRef.current,
-      melody2GridContainerRef.current,
+      ...trackIds.map(t=>trackEditorRefs.current[t].current),
       drumGridContainerRef.current,
       measureStripRef.current,
       timelineStripRef.current,
       loopStripRef.current,
-      drumPatternStripRef.current, voicePattern1Ref.current, voicePattern2Ref.current
+      drumPatternStripRef.current, ...trackIds.map(t=>trackPatternRefs.current[t].current)
     ].filter(Boolean);
     
     // Strips that just appeared start at the current scroll position
@@ -3433,7 +3456,7 @@ const MusicSequencer = () => {
       window.removeEventListener('resize', updateScrollbarSpace);
       els.forEach(el => el.removeEventListener('scroll', onScroll));
     };
-  }, [showMeasures, showDrumMeasures, voicePatterns, drumCollapsed, loopEnabled, settings.measures, zoom, gridSubdivision, voice1Collapsed, voice2Collapsed]);
+  }, [showMeasures, showDrumMeasures, voicePatterns, drumCollapsed, loopEnabled, settings.measures, zoom, gridSubdivision, collapsedTracks, trackIds.length]);
 
   // Keep a ref to the latest scheduler so the worker callback always calls the current one
   const schedulerRef = useRef(scheduler);
@@ -3451,7 +3474,7 @@ const MusicSequencer = () => {
       if (!ctx) return;
       
       const buses = {};
-      for (const v of [1,2,'D']) {
+      for (const v of [...trackIds,'D']) {
         buses[v] = ctx.createGain(); buses[v].connect(trackReverbsRef.current[v].input);
       }
       playbackBusesRef.current = buses;
@@ -3505,7 +3528,7 @@ const MusicSequencer = () => {
     if (token !== transportTokenRef.current) return;
     setIsPlaying(true);
     // Auto-scroll to notes when play is pressed
-    scrollToNotes(voice1Ref.current,1); scrollToNotes(voice2Ref.current,2);
+    trackIds.forEach(t=>scrollToNotes(trackGridsRef.current[t],t));
   };
 
   const handlePause = () => {
@@ -3557,10 +3580,10 @@ const MusicSequencer = () => {
       if(!next[note.row]||col>=next[note.row].length)return;
       next[note.row][col]={offsetBeats:offset,velocity,free};
       drumGridRef.current=next;setDrumGrid(next);
-      saveSnapshot(voice1Ref.current,voice2Ref.current,next);return;
+      saveSnapshot(trackGridsRef.current[1],trackGridsRef.current[2],next);return;
     }
-    const ref=track===1?voice1Ref:voice2Ref;
-    const next=ref.current.map(row=>row.slice()),row=next[note.row];
+    if(!trackGridsRef.current[track])return;
+    const next=trackGridsRef.current[track].map(row=>row.slice()),row=next[note.row];
     if(!row||col>=row.length)return;
     const actual=Math.min(Math.max(0.04,heldSeconds/note.stepSeconds),Math.max(0.04,end+1-col-offset*note.res));
     const len=Math.max(1,Math.min(end+1-col,row.length-col,free?Math.ceil(offset*note.res+actual):Math.round(actual)));
@@ -3570,8 +3593,8 @@ const MusicSequencer = () => {
     }
     row[col]={start:true,length:len,velocity,free,offsetBeats:offset,...(free?{durationBeats:actual/note.res}:{})};
     for(let k=1;k<len;k++)row[col+k]={start:false,length:len};
-    ref.current=next;if(track===1)setVoice1Grid(next);else setVoice2Grid(next);
-    saveSnapshot(voice1Ref.current,voice2Ref.current,drumGridRef.current);
+    setTrackGrid(track,next);
+    saveSnapshot(trackGridsRef.current[1],trackGridsRef.current[2],drumGridRef.current);
   };
   const releaseMidi=(key,at)=>{
     const held=midiHeldRef.current.get(key);if(!held)return;
@@ -3628,41 +3651,46 @@ const MusicSequencer = () => {
   };
   const armMidi=async(track)=>{
     if(midiArmRef.current===track){midiFinishRef.current?.();midiArmRef.current=null;setMidiArm(null);return;}
-    if(audioContextRef.current?.state==='suspended')await audioContextRef.current.resume();
-    midiFinishRef.current?.();midiArmRef.current=track;setMidiArm(track);
+    midiFinishRef.current?.();midiArmRef.current=track;setMidiArm(track);setComputerKeys(true);
+    if(audioContextRef.current?.state==='suspended')audioContextRef.current.resume().catch(()=>{});
+    if(typeof Tone!=='undefined'&&Tone.context.state!=='running')Tone.start().catch(()=>{});
+    if(track!=='D'){const id=getInstrument(track);if(id==='piano')loadPiano();else if(SAMPLED_INSTRUMENTS[id])loadRecorded(id);}
   };
   const qwertyNotes={KeyA:0,KeyW:1,KeyS:2,KeyE:3,KeyD:4,KeyF:5,KeyT:6,KeyG:7,KeyY:8,KeyH:9,KeyU:10,KeyJ:11,KeyK:12,KeyO:13,KeyL:14,KeyP:15,Semicolon:16,Quote:17,BracketRight:18};
   keyboardHandlerRef.current=(e,down)=>{
     const held=keyboardHeldRef.current;
+    const code=e.code||(/^[a-z]$/i.test(e.key||'')?'Key'+e.key.toUpperCase():({';':'Semicolon',"'":'Quote',']':'BracketRight'})[e.key]);
     if(!down){
-      if(!held.has(e.code))return false;
-      const pitch=held.get(e.code);held.delete(e.code);
+      if(!held.has(code))return false;
+      const pitch=held.get(code);held.delete(code);
       midiEventRef.current?.({data:[0x80,pitch,0],target:{id:'computer-keyboard'}});
       return true;
     }
-    if(!computerKeys||e.ctrlKey||e.metaKey||e.altKey||e.target?.closest?.('input,textarea,select,[contenteditable=true]'))return false;
-    if(e.code==='KeyZ'||e.code==='KeyX'){
-      if(!e.repeat)setKeyboardOctave(o=>Math.min(6,Math.max(1,o+(e.code==='KeyZ'?-1:1))));
+    if(!(computerKeys||midiArmRef.current!=null)||e.ctrlKey||e.metaKey||e.altKey||e.target?.closest?.('input:not([type=range]):not([type=checkbox]),textarea,select,[contenteditable=true]'))return false;
+    if(code==='KeyZ'||code==='KeyX'){
+      if(!e.repeat)setKeyboardOctave(o=>Math.min(6,Math.max(1,o+(code==='KeyZ'?-1:1))));
       return true;
     }
-    if(qwertyNotes[e.code]==null)return false;
-    if(e.repeat||held.has(e.code))return true;
-    const pitch=(keyboardOctave+1)*12+qwertyNotes[e.code];
-    held.set(e.code,pitch);
+    if(qwertyNotes[code]==null)return false;
+    if(e.repeat||held.has(code))return true;
+    const pitch=(keyboardOctave+1)*12+qwertyNotes[code];
+    held.set(code,pitch);
     midiEventRef.current?.({data:[0x90,pitch,100],target:{id:'computer-keyboard'}});
     return true;
   };
   useEffect(()=>{
+    const down=e=>{if(keyboardHandlerRef.current?.(e,true)){e.preventDefault();e.stopImmediatePropagation();}};
     const up=e=>{if(keyboardHandlerRef.current?.(e,false))e.preventDefault();};
     const releaseAll=()=>{
       for(const pitch of keyboardHeldRef.current.values())midiEventRef.current?.({data:[0x80,pitch,0],target:{id:'computer-keyboard'}});
       keyboardHeldRef.current.clear();
     };
-    window.addEventListener('keyup',up);window.addEventListener('blur',releaseAll);
-    return()=>{window.removeEventListener('keyup',up);window.removeEventListener('blur',releaseAll);releaseAll();};
+    window.addEventListener('keydown',down,true);window.addEventListener('keyup',up);window.addEventListener('blur',releaseAll);
+    return()=>{window.removeEventListener('keydown',down,true);window.removeEventListener('keyup',up);window.removeEventListener('blur',releaseAll);releaseAll();};
   },[]);
   const toggleComputerKeys=async()=>{
     if(computerKeys){
+      if(midiArmRef.current!=null){midiFinishRef.current?.();midiArmRef.current=null;setMidiArm(null);}
       for(const pitch of keyboardHeldRef.current.values())midiEventRef.current?.({data:[0x80,pitch,0],target:{id:'computer-keyboard'}});
       keyboardHeldRef.current.clear();setComputerKeys(false);return;
     }
@@ -3670,7 +3698,7 @@ const MusicSequencer = () => {
     setComputerKeys(true);
   };
   const renderMidiControls=(track)=><>
-    <button aria-label={'Record arm '+track} aria-pressed={midiArm===track} title="Arm MIDI recording and live monitoring" className={`text-xs font-bold w-6 h-5 rounded ${midiArm===track?'bg-red-600 text-white':'bg-gray-200 text-gray-600'}`} onClick={()=>armMidi(track)}>●</button>
+    <button aria-label={'Record arm '+track} aria-pressed={midiArm===track} title="Arm MIDI recording and live monitoring (also enables computer keys)" className={`text-xs font-bold w-6 h-5 rounded ${midiArm===track?'bg-red-600 text-white':'bg-gray-200 text-gray-600'}`} onClick={e=>{e.currentTarget.blur();armMidi(track);}}>●</button>
     <button title="Grid quantizes MIDI; Free preserves recorded timing" aria-label={'MIDI timing '+track} className="text-xs px-1.5 h-5 bg-gray-100 rounded" onClick={()=>setMidiMode(p=>({...p,[track]:p[track]==='grid'?'free':'grid'}))}>{midiMode[track]==='grid'?'Grid':'Free'}</button>
   </>;
   // Step forward one step and play notes at that position
@@ -3681,8 +3709,8 @@ const MusicSequencer = () => {
       
       // Play notes at the next step
       setTimeout(() => {
-        [1, 2].forEach(vn => {
-          const g = vn === 2 ? voice2Grid : voice1Grid;
+        Object.keys(trackGridsRef.current).map(Number).forEach(vn => {
+          const g = trackGridsRef.current[vn];
           if (!voiceAudible(vn)) return;
           for (let row = 0; row < MELODY_ROWS; row++) {
             const cell = g[row] && g[row][nextStep];
@@ -3711,8 +3739,8 @@ const MusicSequencer = () => {
       
       // Play notes at the previous step
       setTimeout(() => {
-        [1, 2].forEach(vn => {
-          const g = vn === 2 ? voice2Grid : voice1Grid;
+        Object.keys(trackGridsRef.current).map(Number).forEach(vn => {
+          const g = trackGridsRef.current[vn];
           if (!voiceAudible(vn)) return;
           for (let row = 0; row < MELODY_ROWS; row++) {
             const cell = g[row] && g[row][prevStep];
@@ -3735,8 +3763,7 @@ const MusicSequencer = () => {
   
   const handleClear = () => {
     if (confirm('Clear all notes? This cannot be undone.')) {
-      setVoice1Grid(Array(MELODY_ROWS).fill(null).map(() => Array(totalSteps).fill(null)));
-      setVoice2Grid(Array(MELODY_ROWS).fill(null).map(() => Array(totalSteps).fill(null)));
+      setTrackGrids(prev=>Object.fromEntries(Object.keys(prev).map(t=>[t,blankTrack()])));
       setDrumGrid(Array(DRUM_ROWS).fill(null).map(() => Array(totalSteps).fill(false)));
     }
   };
@@ -3798,6 +3825,7 @@ const MusicSequencer = () => {
   
   // Measure management functions
   const stepsPerMeasure = beatsPerMeasure * gridSubdivision;
+  const mapTracks=fn=>Object.fromEntries(Object.entries(trackGridsRef.current).map(([id,g])=>[id,fn(g,Number(id))]));
   
   const handleDeleteMeasure = () => {
     if (settings.measures <= 1) {
@@ -3821,19 +3849,18 @@ const MusicSequencer = () => {
       return newRow;
     });
     
-    const newOther = otherGrid.map(row => [...row.slice(0, startStep), ...row.slice(endStep)]);
+    const all=mapTracks(g=>g.map(row=>[...row.slice(0,startStep),...row.slice(endStep)]));
     
     // Update settings first, then grids
-    setMelodyGrid(newMelodyGrid);
-    setOtherVoiceGrid(newOther);
+    setTrackGrids(all);
     setDrumGrid(newDrumGrid);
     setSettings({...settings, measures: settings.measures - 1});
     setShowDeleteMeasure(false);
-    saveToHistory(newMelodyGrid, newDrumGrid, newOther);
+    saveSnapshot(all[1],all[2],newDrumGrid,all);
     
     // Clear hidden data since we're explicitly deleting
     hiddenMelody2Ref.current = [];
-    hiddenMelodyRef.current = [];
+    hiddenMelodyRef.current = [];for(const ref of Object.values(hiddenTracks.current))ref.current=[];
     hiddenDrumRef.current = [];
   };
   
@@ -3861,15 +3888,14 @@ const MusicSequencer = () => {
       return [...row.slice(0, insertStep), ...emptyDrumSteps, ...row.slice(insertStep)];
     });
     
-    const newOther = otherGrid.map(row => [...row.slice(0, insertStep), ...emptyMelodySteps, ...row.slice(insertStep)]);
+    const all=mapTracks(g=>g.map(row=>[...row.slice(0,insertStep),...emptyMelodySteps,...row.slice(insertStep)]));
     
-    setMelodyGrid(newMelodyGrid);
-    setOtherVoiceGrid(newOther);
+    setTrackGrids(all);
     setDrumGrid(newDrumGrid);
     setSettings({...settings, measures: settings.measures + count});
     setShowInsertMeasure(false);
     setInsertMeasureCount(1); // Reset to 1 for next time
-    saveToHistory(newMelodyGrid, newDrumGrid, newOther);
+    saveSnapshot(all[1],all[2],newDrumGrid,all);
   };
   
   const handleMoveMeasure = () => {
@@ -3910,16 +3936,12 @@ const MusicSequencer = () => {
       ...row.slice(insertStep)
     ]);
     
-    const oMeasure = otherGrid.map(row => row.slice(fromStart, fromEnd));
-    const newOther = otherGrid
-      .map(row => [...row.slice(0, fromStart), ...row.slice(fromEnd)])
-      .map((row, i) => [...row.slice(0, insertStep), ...oMeasure[i], ...row.slice(insertStep)]);
+    const all=mapTracks(g=>g.map(row=>{const clip=row.slice(fromStart,fromEnd),rest=[...row.slice(0,fromStart),...row.slice(fromEnd)];return [...rest.slice(0,insertStep),...clip,...rest.slice(insertStep)];}));
     
-    setMelodyGrid(newMelodyGrid);
-    setOtherVoiceGrid(newOther);
+    setTrackGrids(all);
     setDrumGrid(newDrumGrid);
     setShowMoveMeasure(false);
-    saveToHistory(newMelodyGrid, newDrumGrid, newOther);
+    saveSnapshot(all[1],all[2],newDrumGrid,all);
   };
   
   // Duplicate a specific measure
@@ -3950,18 +3972,12 @@ const MusicSequencer = () => {
       ...row.slice(insertStep)
     ]);
     
-    const oMeasure = otherGrid.map(row => row.slice(sourceStart, sourceEnd));
-    const newOther = otherGrid.map((row, i) => [
-      ...row.slice(0, insertStep),
-      ...oMeasure[i],
-      ...row.slice(insertStep)
-    ]);
+    const all=mapTracks(g=>g.map(row=>[...row.slice(0,insertStep),...row.slice(sourceStart,sourceEnd),...row.slice(insertStep)]));
     
-    setMelodyGrid(newMelodyGrid);
-    setOtherVoiceGrid(newOther);
+    setTrackGrids(all);
     setDrumGrid(newDrumGrid);
     setSettings({...settings, measures: settings.measures + 1});
-    saveToHistory(newMelodyGrid, newDrumGrid, newOther);
+    saveSnapshot(all[1],all[2],newDrumGrid,all);
   };
   
 
@@ -4053,12 +4069,11 @@ const MusicSequencer = () => {
   const selectionHasContent = () => !!phraseSel && phraseSel.start <= settings.measures;
   
   // Arrangement edits always act on the whole song: both voices and the drums stay aligned.
-  const commitArrangement = (v1, v2, d, newMeasures) => {
-    setVoice1Grid(v1);
-    setVoice2Grid(v2);
+  const commitArrangement = (v1, v2, d, newMeasures, all={...trackGridsRef.current,1:v1,2:v2}) => {
+    setTrackGrids(all);
     setDrumGrid(d);
     if (newMeasures !== settings.measures) setSettings({ ...settings, measures: newMeasures });
-    saveSnapshot(v1, v2, d);
+    saveSnapshot(v1, v2, d,all);
   };
   
   const handlePhraseCopy = () => {
@@ -4068,6 +4083,7 @@ const MusicSequencer = () => {
       count: n,
       v1: arrTracks.v1 ? sliceMelodyRange(voice1Grid, from, to) : null,
       v2: arrTracks.v2 ? sliceMelodyRange(voice2Grid, from, to) : null,
+      tracks: mapTracks((g,t)=>arrTracks["v"+t]!==false?sliceMelodyRange(g,from,to):null),
       d: arrTracks.d ? sliceDrumRange(drumGrid, from, to) : null,
       res: gridSubdivision
     });
@@ -4113,7 +4129,13 @@ const MusicSequencer = () => {
       if (c2) v2 = writeMelodyRange(v2, t, c2);
       if (cd) d = writeDrumRange(d, t, cd);
     }
-    commitArrangement(v1, v2, d, newMeasures);
+    const all=mapTracks((g,id)=>{
+      const c=conv(phraseClip.tracks?.[id]||(id===1?phraseClip.v1:id===2?phraseClip.v2:null),false);
+      if(phrasePasteMode==='insert')return insertMelodyRange(g,t,c||emptyMel(cols));
+      const padded=g.map(row=>[...row,...Array(Math.max(0,newMeasures*stepsPerMeasure-row.length)).fill(null)]);
+      return c?writeMelodyRange(padded,t,c):padded;
+    });
+    commitArrangement(all[1],all[2],d,newMeasures,all);
     setPhraseSel({ anchor: startMeasure, start: startMeasure, end: startMeasure + n - 1 });
     showToast(`Pasted ${n} ${n === 1 ? 'measure' : 'measures'} at measure ${startMeasure}`);
   };
@@ -4126,7 +4148,8 @@ const MusicSequencer = () => {
     const v1 = insertMelodyRange(voice1Grid, to, arrTracks.v1 ? sliceMelodyRange(voice1Grid, from, to) : emptyMel(to - from));
     const v2 = insertMelodyRange(voice2Grid, to, arrTracks.v2 ? sliceMelodyRange(voice2Grid, from, to) : emptyMel(to - from));
     const d = insertDrumRange(drumGrid, to, arrTracks.d ? sliceDrumRange(drumGrid, from, to) : emptyDrm(to - from));
-    commitArrangement(v1, v2, d, settings.measures + n);
+    const all=mapTracks((g,id)=>insertMelodyRange(g,to,arrTracks['v'+id]!==false?sliceMelodyRange(g,from,to):emptyMel(to-from)));
+    commitArrangement(all[1],all[2],d,settings.measures+n,all);
     // Keep the new copy selected so pressing Duplicate again keeps repeating the phrase
     setPhraseSel({ anchor: phraseSel.end + 1, start: phraseSel.end + 1, end: phraseSel.end + n });
   };
@@ -4145,7 +4168,12 @@ const MusicSequencer = () => {
       if (arrTracks.v2) v2 = writeMelodyRange(v2, t, sliceMelodyRange(voice2Grid, from, f));
       if (arrTracks.d) d = writeDrumRange(d, t, sliceDrumRange(drumGrid, from, f));
     }
-    commitArrangement(v1, v2, d, settings.measures);
+    const all=mapTracks((g,id)=>{
+      let next=g;if(arrTracks['v'+id]===false)return next;
+      for(let m=phraseSel.end+1;m<=settings.measures;m+=n){const fit=Math.min(n,settings.measures-m+1);next=writeMelodyRange(next,(m-1)*stepsPerMeasure,sliceMelodyRange(g,from,from+fit*stepsPerMeasure));}
+      return next;
+    });
+    commitArrangement(all[1],all[2],d,settings.measures,all);
   };
   
   // Delete = remove the selected measures from every track (later measures move up)
@@ -4166,11 +4194,12 @@ const MusicSequencer = () => {
       newMeasures = 1;
       v1 = emptyMel(stepsPerMeasure); v2 = emptyMel(stepsPerMeasure); d = emptyDrm(stepsPerMeasure);
     }
-    hiddenMelodyRef.current = [];
+    hiddenMelodyRef.current = [];for(const ref of Object.values(hiddenTracks.current))ref.current=[];
     hiddenMelody2Ref.current = [];
     hiddenDrumRef.current = [];
     setPhraseSel(null);
-    commitArrangement(v1, v2, d, newMeasures);
+    const all=mapTracks(g=>settings.measures-n<1?emptyMel(stepsPerMeasure):cutMel(g));
+    commitArrangement(all[1],all[2],d,newMeasures,all);
   };
   
   const handlePhraseCut = () => { if (handlePhraseCopy()) handlePhraseDelete(); };
@@ -4242,18 +4271,12 @@ const MusicSequencer = () => {
         ...row.slice(insertStep)
       ]);
       
-      const oMeasure = otherGrid.map(row => [...row.slice(sourceStart, sourceEnd)]);
-      const newOther = otherGrid.map((row, i) => [
-        ...row.slice(0, insertStep),
-        ...oMeasure[i],
-        ...row.slice(insertStep)
-      ]);
+      const all=mapTracks(g=>g.map(row=>[...row.slice(0,insertStep),...row.slice(sourceStart,sourceEnd),...row.slice(insertStep)]));
       
-      setMelodyGrid(newMelodyGrid);
-      setOtherVoiceGrid(newOther);
+      setTrackGrids(all);
       setDrumGrid(newDrumGrid);
       setSettings({...settings, measures: settings.measures + 1});
-      saveToHistory(newMelodyGrid, newDrumGrid, newOther);
+      saveSnapshot(all[1],all[2],newDrumGrid,all);
     } else {
       // Just move
       setMoveMeasureFrom(draggingMeasure);
@@ -4285,15 +4308,11 @@ const MusicSequencer = () => {
         ...row.slice(insertStep)
       ]);
       
-      const oMeasure = otherGrid.map(row => row.slice(fromStart, fromEnd));
-      const newOther = otherGrid
-        .map(row => [...row.slice(0, fromStart), ...row.slice(fromEnd)])
-        .map((row, i) => [...row.slice(0, insertStep), ...oMeasure[i], ...row.slice(insertStep)]);
+      const all=mapTracks(g=>g.map(row=>{const clip=row.slice(fromStart,fromEnd),rest=[...row.slice(0,fromStart),...row.slice(fromEnd)];return [...rest.slice(0,insertStep),...clip,...rest.slice(insertStep)];}));
       
-      setMelodyGrid(newMelodyGrid);
-      setOtherVoiceGrid(newOther);
+      setTrackGrids(all);
       setDrumGrid(newDrumGrid);
-      saveToHistory(newMelodyGrid, newDrumGrid, newOther);
+      saveSnapshot(all[1],all[2],newDrumGrid,all);
     }
     
     setDraggingMeasure(null);
@@ -4435,7 +4454,7 @@ const MusicSequencer = () => {
   }, []);
   
   // Data format version - increment when changing structure
-  const DATA_VERSION = 1;
+  const DATA_VERSION = 3;
   
   // Migrate old data formats to current version
   const migrateData = (data) => {
@@ -4496,10 +4515,11 @@ const MusicSequencer = () => {
   // Save/Load
   const handleSave = () => {
     const project = {
-      v: 2, // Version 2 includes triplet mode
+      v: 3, // Version 3 includes additional tracks
       name: projectName,
       melody: voice1Grid,
       melody2: voice2Grid,
+      trackGrids: trackGrids,
       drums: drumGrid,
       settings: settings,
       gridSubdivision: gridSubdivision,
@@ -4518,6 +4538,17 @@ const MusicSequencer = () => {
     URL.revokeObjectURL(url);
   };
 
+  const loadTrackGrids=project=>{
+    const base=ensureGridRows(project.melody);
+    const inputs=project.trackGrids||{1:base,2:project.melody2||base.map(r=>r.map(()=>null))};
+    const ids=Object.keys(inputs).map(Number).filter(t=>Number.isInteger(t)&&t>=1&&t<=MAX_MELODY_TRACKS).sort((a,b)=>a-b);
+    const all=Object.fromEntries(Array.from({length:Math.max(2,...ids)},(_,i)=>[i+1,inputs[i+1]?ensureGridRows(inputs[i+1]):base.map(r=>r.map(()=>null))]));
+    midiFinishRef.current?.();midiArmRef.current=null;setMidiArm(null);
+    setTrackGrids(all);setCollapsedTracks({});setFoldTracks({});setVoiceCtl({});setVoicePatterns({});setVoicePatternClip({});
+    setArrTracks({...Object.fromEntries(Object.keys(all).map(t=>['v'+t,true])),d:true});
+    for(const ref of Object.values(hiddenTracks.current))ref.current=[];
+    return all;
+  };
   const handleLoad = (event) => {
     const file = event.target.files[0];
     if (file) {
@@ -4536,8 +4567,7 @@ const MusicSequencer = () => {
           activeVoiceRef.current = 1;
           setActiveVoice(1);
           if (project.melody) {
-            setVoice1Grid(ensureGridRows(project.melody));
-            setVoice2Grid(project.melody2 ? ensureGridRows(project.melody2) : ensureGridRows(project.melody).map(r => r.map(() => null)));
+            loadTrackGrids(project);
           }
           if (project.drums) setDrumGrid(project.drums);
           
@@ -4552,7 +4582,8 @@ const MusicSequencer = () => {
           // Handle triplet mode (v2+) with backwards compatibility
           applyProjectSubdivision(project);
           canonRef.current = null;
-          if (project.mixer) setMixer({ melody: 1, melody2: 1, kick: 1, snare: 1, hihat: 1, ...project.mixer });
+          setMixer({ melody: 1, melody2: 1, kick: 1, snare: 1, hihat: 1, ...project.mixer });
+          historyRef.current=[];historyIndexRef.current=-1;saveSnapshot(trackGridsRef.current[1],trackGridsRef.current[2],project.drums||drumGridRef.current);
         } catch (error) {
           alert('Error loading project file: ' + error.message);
         }
@@ -4585,8 +4616,7 @@ const MusicSequencer = () => {
     activeVoiceRef.current = 1;
     setActiveVoice(1);
     if (project.melody) {
-      setVoice1Grid(ensureGridRows(project.melody));
-      setVoice2Grid(project.melody2 ? ensureGridRows(project.melody2) : ensureGridRows(project.melody).map(r => r.map(() => null)));
+      loadTrackGrids(project);
     }
     if (project.drums) setDrumGrid(project.drums);
     
@@ -4603,6 +4633,8 @@ const MusicSequencer = () => {
     canonRef.current = null;
 
     setShowPresets(false);
+    setMixer({melody:1,melody2:1,kick:1,snare:1,hihat:1,...project.mixer});
+    historyRef.current=[];historyIndexRef.current=-1;
     if (project.melody && project.drums) {
       const lm = ensureGridRows(project.melody);
       saveSnapshot(lm, project.melody2 ? ensureGridRows(project.melody2) : lm.map(r => r.map(() => null)), project.drums);
@@ -4617,9 +4649,9 @@ const MusicSequencer = () => {
   // Scroll melody grid to show where notes are
   const scrollToNotes = (melody,voice=1) => {
     if(!melody)return;
-    const el=(voice===1?melodyGridContainerRef:melody2GridContainerRef).current;
+    const el=trackEditorRefs.current[voice].current;
     if(!el||el.dataset.voiceEditor!==String(voice))return;
-    const rows=getVisibleRowsFor(melody,voice===1?foldV1:foldV2);
+    const rows=getVisibleRowsFor(melody,foldTracks[voice]);
     const occupied=rows.map((r,i)=>melody[r]?.some(Boolean)?i:-1).filter(i=>i>=0);
     if(!occupied.length)return;
     const h=16*verticalZoom;
@@ -4636,13 +4668,14 @@ const MusicSequencer = () => {
   const handleShare = async () => {
     try {
       const project = {
-        v: DATA_VERSION,
+        v: 3,
         name: projectName,
         melody: voice1Grid,
         melody2: voice2Grid,
+      trackGrids: trackGrids,
         drums: drumGrid,
         settings: settings,
-        gridSubdivision: gridSubdivision
+        gridSubdivision: gridSubdivision, mixer: mixer, baseSubdivision, tripletMode
       };
       
       const jsonString = JSON.stringify(project);
@@ -4702,8 +4735,7 @@ const MusicSequencer = () => {
     const tempoTrack = createTempoTrack(TICKS_PER_BEAT);
     
     // Track 1: Melody track
-    const melodyTrack = createMelodyMIDITrack(ticksPerStep, voice1Grid, 'Voice 1', 0);
-    const melody2Track = createMelodyMIDITrack(ticksPerStep, voice2Grid, 'Voice 2', 1);
+    const melodyTracks=trackIds.map(t=>createMelodyMIDITrack(ticksPerStep,trackGrids[t],'Track '+t,t-1));
     
     // Track 2: Drums track (channel 10)
     const drumTrack = createDrumMIDITrack(ticksPerStep);
@@ -4713,11 +4745,11 @@ const MusicSequencer = () => {
       0x4D, 0x54, 0x68, 0x64, // MThd
       0x00, 0x00, 0x00, 0x06, // Length = 6
       0x00, 0x01,             // Format = 1 (multiple tracks)
-      0x00, 0x04,             // Number of tracks = 4
+      0x00, trackIds.length+2, // Tempo + melodic tracks + drums
       (TICKS_PER_BEAT >> 8) & 0xFF, TICKS_PER_BEAT & 0xFF // Ticks per quarter note
     ];
     
-    const midiData = new Uint8Array([...header, ...tempoTrack, ...melodyTrack, ...melody2Track, ...drumTrack]);
+    const midiData = new Uint8Array([...header, ...tempoTrack, ...melodyTracks.flat(), ...drumTrack]);
     const blob = new Blob([midiData], { type: 'audio/midi' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -4774,7 +4806,7 @@ const MusicSequencer = () => {
   };
   
   // Create melody MIDI track
-  const createMelodyMIDITrack = (ticksPerStep, grid = voice1Grid, trackName = 'Voice 1', channel = 0) => {
+  const createMelodyMIDITrack = (ticksPerStep, grid = voice1Grid, trackName = 'Track 1', channel = 0) => {
     const track = [0x4D, 0x54, 0x72, 0x6B]; // MTrk
     const events = [];
     
@@ -4910,7 +4942,7 @@ const MusicSequencer = () => {
     try {
       await ensureSelectedSamples();
       const sampleRate = 44100;
-      const totalDuration = (totalSteps * STEP_DURATION) + ([settings.reverb1, settings.reverb2, settings.reverbD].some(v => Number(v) > 0) ? 3.3 : 1); // Add 1 second for tail
+      const totalDuration = (totalSteps * STEP_DURATION) + ([...trackIds,'D'].some(t=>Number(settings['reverb'+t])>0) ? 3.3 : 1); // Add 1 second for tail
       const offlineCtx = new OfflineAudioContext(2, Math.ceil(sampleRate * totalDuration), sampleRate);
       
       // Same bus layout as live playback (melody compressed, drums on their own bus)
@@ -4922,12 +4954,12 @@ const MusicSequencer = () => {
         const stepTime = step * STEP_DURATION;
         
         // Melody notes (both voices)
-        for (const vn of [1, 2]) {
+        for (const vn of trackIds) {
         if (!voiceAudible(vn)) continue;
         const masterGain = offlineTracks[vn].input;
-        const vGridX = vn === 2 ? voice2Grid : voice1Grid;
-        const voiceInst = vn === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
-        const trackLevel = (vn === 2 ? mixerRef.current.melody2 : mixerRef.current.melody) ?? 1;
+        const vGridX = trackGrids[vn];
+        const voiceInst = getInstrument(vn);
+        const trackLevel = getLevel(vn);
         for (let row = 0; row < MELODY_ROWS; row++) {
           const cell = vGridX[row] && vGridX[row][step];
           if (cell && cell.start) {
@@ -5389,10 +5421,10 @@ const MusicSequencer = () => {
   
   const renderTrackPatterns = (track) => {
     const drums=track==='D', open=drums?showDrumMeasures:voicePatterns[track];
-    const grid=drums?drumGrid:track===1?voice1Grid:voice2Grid;
+    const grid=drums?drumGrid:trackGrids[track];
     const clip=drums?copiedDrumMeasure:voicePatternClip[track];
-    const accent=drums?'#ea580c':track===1?'#6366f1':'#0d9488';
-    const ref=drums?drumPatternStripRef:track===1?voicePattern1Ref:voicePattern2Ref;
+    const accent=drums?'#ea580c':trackAccent(track);
+    const ref=drums?drumPatternStripRef:trackPatternRefs.current[track];
     const action=(kind,m)=>{
       if(drums){({copy:copyDrumMeasure,paste:pasteDrumMeasure,fill:fillDrumPattern,clear:clearDrumMeasure})[kind](m);return;}
       const start=(m-1)*stepsPerMeasure,pattern=sliceMelodyRange(grid,start,start+stepsPerMeasure);
@@ -5401,11 +5433,11 @@ const MusicSequencer = () => {
       if(kind==='paste'&&clip)next=writeMelodyRange(grid,start,clip.res===gridSubdivision?clip.data:remapMelodyGrid(clip.data,clip.res,gridSubdivision,stepsPerMeasure));
       else if(kind==='clear')next=writeMelodyRange(grid,start,emptyMel(stepsPerMeasure));
       else if(kind==='fill')for(let k=0;k<settings.measures;k++){if(k!==m-1)next=writeMelodyRange(next,k*stepsPerMeasure,pattern);}
-      if(next!==grid){if(track===1)setVoice1Grid(next);else setVoice2Grid(next);saveSnapshot(track===1?next:voice1Grid,track===2?next:voice2Grid,drumGrid);}
+      if(next!==grid){setTrackGrid(track,next);saveSnapshot(trackGridsRef.current[1],trackGridsRef.current[2],drumGrid);}
     };
     return <div className="flex-shrink-0 mt-1 mb-1 border-b border-gray-300 pb-1">
       <button className="text-xs font-semibold text-gray-600 hover:text-indigo-600 flex items-center gap-1" style={{marginLeft:82}} onClick={()=>drums?setShowDrumMeasures(!open):setVoicePatterns(p=>({...p,[track]:!open}))}>
-        <span>{open?'▼':'▶'}</span>{drums?'Drum Patterns':'Voice '+track+' Patterns'}
+        <span>{open?'▼':'▶'}</span>{drums?'Drum Patterns':'Track '+track+' Patterns'}
       </button>
       {open&&<div className="flex mt-1">
         <div className="w-20 flex-shrink-0 text-xs text-gray-500 text-right pr-1">Measures</div>
@@ -5431,7 +5463,7 @@ const MusicSequencer = () => {
     const collapsed = drumCollapsed;
     const muted = voiceCtl.muteD;
     const soloed = voiceCtl.soloD;
-    const silent = !(!voiceCtl.muteD && (!(voiceCtl.solo1 || voiceCtl.solo2 || voiceCtl.soloD) || voiceCtl.soloD));
+    const silent = !voiceAudible('D');
     const header = (
       <div className="flex items-center gap-2 mb-1 flex-shrink-0 flex-wrap">
         <button
@@ -5468,7 +5500,7 @@ const MusicSequencer = () => {
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${soloed ? 'bg-sky-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
           title="Solo drums (silences every other track)"
         >S</button>
-        {renderMidiControls("D")}{renderReverb("D")}
+        {renderMidiControls("D")}{renderVolume("D")}{renderReverb("D")}
         {copiedDrumMeasure && <span className="text-xs font-normal text-green-600">📋 Pattern copied</span>}
         {lastTrack === 'drums' && !collapsed && <span className="text-xs font-semibold px-1.5 py-0.5 rounded text-white" style={{ backgroundColor: accent }}>editing</span>}
       </div>
@@ -5565,7 +5597,7 @@ const MusicSequencer = () => {
     );
   };
   
-  // ---- Voice panels (Voice 1 / Voice 2), each collapsible like a DAW track ----
+  // ---- Voice panels (Track 1 / Track 2), each collapsible like a DAW track ----
   const getVisibleRowsFor = (grid, fold) => {
     let rows = Array.from({ length: MELODY_ROWS }, (_, i) => i);
     if (settings.scale !== 'chromatic') rows = rows.filter(r => isNoteInScale(MELODY_ROWS - 1 - r) || grid[r]?.some(Boolean));
@@ -5573,29 +5605,42 @@ const MusicSequencer = () => {
     return rows;
   };
   
+  const drumBalanceRef=useRef([1,1,1]);
+  const drumKeys=['kick','snare','hihat'];
+  const drumMax=Math.max(...drumKeys.map(k=>mixer[k]??1));
+  if(drumMax>0)drumBalanceRef.current=drumKeys.map(k=>(mixer[k]??1)/drumMax);else if(Array.isArray(mixer.drumBalance))drumBalanceRef.current=mixer.drumBalance;
+  const renderVolume = track => {
+    const drums=track==='D',key=trackMixerKey(track);
+    const value=Math.round((drums?drumMax:(mixer[key]??1))*100);
+    return <label className="flex items-center gap-1 text-xs text-gray-600 whitespace-nowrap" title={drums?'Drums group volume (preserves kick/snare/hat balance)':'Track volume'}>
+      <span>Vol</span><input type="range" min="0" max="150" step="1" value={value} aria-label={drums?'Drums group volume':'Track '+track+' strip volume'}
+        onChange={e=>{const v=Number(e.target.value)/100;setMixer(m=>drums?{...m,drumBalance:drumBalanceRef.current.slice(),...Object.fromEntries(drumKeys.map((k,i)=>[k,v*drumBalanceRef.current[i]]))}:{...m,[key]:v});}}
+        onPointerUp={e=>e.currentTarget.blur()} className="tempo-slider w-16"/>
+      <span className="w-8 text-right tabular-nums">{value}%</span>
+    </label>;
+  };
   const renderReverb = (track) => (
     <label className="flex items-center gap-1 text-xs text-gray-600 whitespace-nowrap" title="Track reverb wet/dry mix">
       <span>Rev</span>
       <input type="range" min="0" max="100" step="1" value={settings['reverb' + track] || 0}
-        aria-label={track === 'D' ? 'Drums reverb' : 'Voice ' + track + ' reverb'}
+        aria-label={track === 'D' ? 'Drums reverb' : 'Track ' + track + ' reverb'}
         onChange={e => { const value = Number(e.target.value); setSettings(prev => ({ ...prev, ['reverb' + track]: value })); }}
         onPointerUp={e => e.currentTarget.blur()} className="tempo-slider w-16" />
       <span className="w-8 text-right tabular-nums">{settings['reverb' + track] || 0}%</span>
     </label>
   );
   const renderVoicePanel = (voiceNo) => {
-    const vGrid = voiceNo === 2 ? voice2Grid : voice1Grid;
-    const collapsed = voiceNo === 2 ? voice2Collapsed : voice1Collapsed;
-    const setCollapsed = voiceNo === 2 ? setVoice2Collapsed : setVoice1Collapsed;
-    const scrollRef = voiceNo === 2 ? melody2GridContainerRef : melodyGridContainerRef;
-    const inst = voiceNo === 2 ? (settings.melody2Instrument || DEFAULT_VOICE2) : settings.melodyInstrument;
-    const isActiveVoice = activeVoice === voiceNo;
-    const accent = voiceNo === 2 ? '#0d9488' : '#6366f1';
-    const muted = voiceCtl['mute' + voiceNo];
-    const soloed = voiceCtl['solo' + voiceNo];
-    const silent = !(!voiceCtl['mute' + voiceNo] && (!(voiceCtl.solo1 || voiceCtl.solo2 || voiceCtl.soloD) || voiceCtl['solo' + voiceNo]));
-    const fold = voiceNo === 2 ? foldV2 : foldV1;
-    const setFold = voiceNo === 2 ? setFoldV2 : setFoldV1;
+    const vGrid=trackGrids[voiceNo];
+    const collapsed=!!collapsedTracks[voiceNo];
+    const setCollapsed=v=>setCollapsedTracks(p=>({...p,[voiceNo]:v}));
+    const scrollRef=trackEditorRefs.current[voiceNo];
+    const inst=getInstrument(voiceNo);
+    const isActiveVoice=activeVoice===voiceNo;
+    const accent=trackAccent(voiceNo);
+    const muted=voiceCtl['mute'+voiceNo],soloed=voiceCtl['solo'+voiceNo];
+    const silent=!voiceAudible(voiceNo);
+    const fold=!!foldTracks[voiceNo];
+    const setFold=v=>setFoldTracks(p=>({...p,[voiceNo]:v}));
     const vRows = getVisibleRowsFor(vGrid, fold);
     const vOct = new Set();
     vRows.forEach((r, i) => {
@@ -5612,36 +5657,36 @@ const MusicSequencer = () => {
           }}
           className="w-5 h-5 flex items-center justify-center rounded hover:bg-gray-200 text-gray-600 text-xs"
           title={collapsed ? 'Expand track' : 'Collapse track'}
-          aria-label={collapsed ? `Expand Voice ${voiceNo}` : `Collapse Voice ${voiceNo}`}
+          aria-label={collapsed ? `Expand Track ${voiceNo}` : `Collapse Track ${voiceNo}`}
         >
           <span className={`transform transition-transform ${collapsed ? '' : 'rotate-90'}`}>▶</span>
         </button>
         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: accent, opacity: silent ? 0.3 : 1 }} />
-        <h3 className="text-sm font-bold text-gray-800">Voice {voiceNo}</h3>
+        <h3 className="text-sm font-bold text-gray-800">Track {voiceNo}</h3>
         <select
           value={inst}
-          onChange={(e) => { setSettings({ ...settings, [voiceNo === 2 ? 'melody2Instrument' : 'melodyInstrument']: e.target.value }); e.currentTarget.blur(); }}
+          onChange={(e) => { setSettings({ ...settings, [trackInstrumentKey(voiceNo)]: e.target.value }); e.currentTarget.blur(); }}
           className="px-1.5 py-0.5 border border-gray-300 rounded text-xs bg-white"
-          title={`Voice ${voiceNo} instrument`}
+          title={`Track ${voiceNo} instrument`}
         >
           {instrumentOptions}
         </select>
         <button
           onClick={() => setVoiceCtl(c => ({ ...c, ['mute' + voiceNo]: !c['mute' + voiceNo] }))}
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${muted ? 'bg-amber-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
-          title="Mute this voice"
+          title="Mute this track"
         >M</button>
         <button
           onClick={() => setVoiceCtl(c => ({ ...c, ['solo' + voiceNo]: !c['solo' + voiceNo] }))}
           className={`text-xs font-bold w-6 h-5 rounded transition-all ${soloed ? 'bg-sky-400 text-gray-900 shadow-sm' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
-          title="Solo this voice"
+          title="Solo this track"
         >S</button>
-        {renderMidiControls(voiceNo)}{renderReverb(voiceNo)}
-        {!collapsed && settings.scale !== 'chromatic' && (
-          <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded">
-            {settings.keyRoot.split('/')[0]} {settings.scale.charAt(0).toUpperCase() + settings.scale.slice(1)}
-          </span>
-        )}
+        {renderMidiControls(voiceNo)}{renderVolume(voiceNo)}{renderReverb(voiceNo)}
+        <select aria-label={'Track '+voiceNo+' scale'} title="Song scale (shared by all melodic tracks)" value={settings.scale}
+          className="text-xs text-indigo-700 font-semibold bg-indigo-50 border border-indigo-200 px-1 py-0.5 rounded cursor-pointer"
+          onChange={e=>{const scale=e.target.value;setSettings(p=>({...p,scale}));e.currentTarget.blur();}}>
+          {['chromatic','major','minor','pentatonic','blues','dorian','mixolydian'].map(sc=><option key={sc} value={sc}>{sc==='chromatic'?'Chromatic':settings.keyRoot.split('/')[0]+' '+sc.charAt(0).toUpperCase()+sc.slice(1)}</option>)}
+        </select>
         {!collapsed && (
           <button
             onClick={() => setFold(!fold)}
@@ -5856,7 +5901,7 @@ const MusicSequencer = () => {
             {!slimMode && <div className="h-6 w-px bg-white opacity-30" />}
             
             <button aria-label="Connect external MIDI" title="Connect a MIDI keyboard" className="text-xs px-1 rounded bg-indigo-700 text-white" onClick={connectMidi}>{midiStatus}</button>
-            <button aria-label="Computer keyboard piano" aria-pressed={computerKeys} title="Computer keys: A–; white notes, W E T Y U O P black notes; Z/X octave" className={`text-xs px-2 py-1 rounded ${computerKeys?'bg-green-600':'bg-indigo-700'} text-white`} onClick={toggleComputerKeys}>Keys {computerKeys?'C'+keyboardOctave:'Off'}</button>
+            <button aria-label="Computer keyboard piano" aria-pressed={computerKeys} title="Computer keys: A–; white notes, W E T Y U O P black notes; Z/X octave. Arming a track enables keys." className={`text-xs px-2 py-1 rounded ${computerKeys?'bg-green-600':'bg-indigo-700'} text-white`} onClick={toggleComputerKeys}>Keys {computerKeys?'C'+keyboardOctave:'Off'}</button>
             {/* Playback */}
             <button onClick={handleRewind} data-tip="Rewind to beginning (↑)" aria-label="Rewind to beginning" className={`bg-white text-indigo-600 rounded-md font-semibold hover:bg-indigo-50 transition-all shadow-sm ${slimMode ? 'p-1' : 'p-2'}`}>
               <svg width={slimMode ? 14 : 18} height={slimMode ? 14 : 18} viewBox="0 0 24 24" fill="currentColor"><path d="M5 4h2v16H5zM19 4v16L8 12z"/></svg>
@@ -6007,7 +6052,7 @@ const MusicSequencer = () => {
             
             {/* Info */}
             <div className={`ml-auto opacity-70 hidden sm:block ${slimMode ? 'text-xs' : 'text-sm'}`}>
-              {settings.bpm} BPM • {settings.measures}m {slimMode ? '' : `• v${APP_VERSION}`}
+              {settings.bpm} BPM • {settings.measures}m {slimMode ? '' : `• ${APP_VERSION}`}
             </div>
           </div>
         </div>
@@ -6088,30 +6133,29 @@ const MusicSequencer = () => {
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-sm font-semibold text-gray-700">Mixer</label>
                 <button
-                  onClick={() => setMixer({ melody: 1, melody2: 1, kick: 1, snare: 1, hihat: 1 })}
+                  onClick={() => setMixer({ ...Object.fromEntries(trackIds.map(t=>[trackMixerKey(t),1])), kick:1,snare:1,hihat:1 })}
                   className="text-xs text-gray-500 hover:text-indigo-600"
                 >
                   Reset levels
                 </button>
               </div>
-              <div className="flex gap-6 justify-center bg-white border border-gray-200 rounded-lg py-3 px-4">
+              <div className="flex flex-wrap gap-6 justify-center bg-white border border-gray-200 rounded-lg py-3 px-4">
                 {[
-                  { key: 'melody', label: 'Voice 1', color: '#6366f1' },
-                  { key: 'melody2', label: 'Voice 2', color: '#0d9488' },
+                  ...trackIds.map(t=>({key:trackMixerKey(t),label:'Track '+t,color:trackAccent(t)})),
                   { key: 'kick', label: drumNamesFor(settings.drumKit)[0], color: '#f97316' },
                   { key: 'snare', label: drumNamesFor(settings.drumKit)[1], color: '#f97316' },
                   { key: 'hihat', label: drumNamesFor(settings.drumKit)[2], color: '#f97316' }
                 ].map(ch => (
                   <div key={ch.key} className="flex flex-col items-center gap-1" style={{ width: 56 }}>
-                    <span className="text-xs text-gray-500 tabular-nums">{Math.round(mixer[ch.key] * 100)}%</span>
+                    <span className="text-xs text-gray-500 tabular-nums">{Math.round((mixer[ch.key]??1) * 100)}%</span>
                     <div className="relative" style={{ width: 28, height: 120 }}>
                       <input
                         type="range"
                         min="0"
                         max="150"
                         step="1"
-                        value={Math.round(mixer[ch.key] * 100)}
-                        onChange={(e) => { const v = parseInt(e.target.value) / 100; setMixer(m => ({ ...m, [ch.key]: v })); }}
+                        value={Math.round((mixer[ch.key]??1) * 100)}
+                        onChange={(e) => { const v = parseInt(e.target.value) / 100; setMixer(m => ({ ...m, [ch.key]: v, drumBalance: drumBalanceRef.current.slice() })); }}
                         onDoubleClick={() => setMixer(m => ({ ...m, [ch.key]: 1 }))}
                         title="Double-click to reset to 100%"
                         aria-label={`${ch.label} volume`}
@@ -6175,12 +6219,12 @@ const MusicSequencer = () => {
                   </ul>
                 </div>
                 <div>
-                  <h3 className="font-bold text-teal-600 mb-2">🎶 Voice 1 &amp; Voice 2</h3>
+                  <h3 className="font-bold text-teal-600 mb-2">🎶 Melodic tracks</h3>
                   <ul className="list-disc list-inside space-y-1">
-                    <li>Each voice has its own grid and instrument. Edits go to the voice your pointer is over (marked "editing").</li>
-                    <li><strong>▶ arrow</strong> collapses a voice into a slim lane showing its notes; click the lane to expand.</li>
-                    <li><strong>M</strong> mutes and <strong>S</strong> solos a voice. Each voice has its own mixer slider.</li>
-                    <li>Insert / Duplicate / Delete of measures moves both voices together so they stay aligned.</li>
+                    <li>Each track has its own grid and instrument. Edits go to the track your pointer is over (marked "editing"). Use + Add track beside the timeline for up to eight melodic tracks, plus drums.</li>
+                    <li><strong>▶ arrow</strong> collapses a track into a slim lane showing its notes; click the lane to expand.</li>
+                    <li><strong>M</strong> mutes and <strong>S</strong> solos a track. Each track has its own volume and reverb controls. Arm a track to enable laptop keys; press Play to record.</li>
+                    <li>Insert / Duplicate / Delete of measures moves all tracks together so they stay aligned.</li>
                     <li><strong>Shift</strong> = select tool: drag a box around notes (any track). Shift+click an empty cell to place the playhead - playback and paste start there; Stop returns to it.</li>
                     <li><strong>Ctrl/⌘ + C / X / V / D</strong> copy, cut, paste (at the playhead), duplicate. <strong>Ctrl/⌘+A</strong> selects all in the track you're editing. <strong>Delete</strong> removes the selection.</li>
                     <li>Solo silences every other track, drums included.</li>
@@ -6421,15 +6465,15 @@ const MusicSequencer = () => {
                     <button onClick={() => setPhraseSel(null)} className="px-1.5 py-0.5 rounded text-gray-400 hover:text-gray-700" title="Clear selection">✕</button>
                   )}
                   <span className="ml-2 text-gray-500">Tracks:</span>
-                  {[['v1', 'Voice 1'], ['v2', 'Voice 2'], ['d', 'Drums']].map(([key, label]) => (
+                  {[...trackIds.map(t=>['v'+t,'Track '+t]),['d','Drums']].map(([key, label]) => (
                     <label key={key} className="flex items-center gap-1 cursor-pointer select-none text-gray-600" title={`Include ${label} when copying, pasting and filling`}>
-                      <input type="checkbox" checked={arrTracks[key]} onChange={(e) => setArrTracks(t => ({ ...t, [key]: e.target.checked }))} />
+                      <input type="checkbox" checked={arrTracks[key]!==false} onChange={(e) => setArrTracks(t => ({ ...t, [key]: e.target.checked }))} />
                       {label}
                     </label>
                   ))}
                   {phraseClip && (
                     <span className="text-gray-400 ml-1">
-                      Clipboard: {phraseClip.count} {phraseClip.count === 1 ? 'measure' : 'measures'} ({[phraseClip.v1 && 'V1', phraseClip.v2 && 'V2', phraseClip.d && 'Drums'].filter(Boolean).join(' + ') || 'empty'})
+                      Clipboard: {phraseClip.count} {phraseClip.count === 1 ? 'measure' : 'measures'} ({[...trackIds.map(t=>phraseClip.tracks?.[t]&&'T'+t),phraseClip.d&&'Drums'].filter(Boolean).join(' + ') || 'empty'})
                     </span>
                   )}
                 </div>
@@ -6518,7 +6562,9 @@ const MusicSequencer = () => {
           <div className="mb-2 flex-shrink-0">
             <div className="text-xs font-semibold text-gray-600 mb-1" style={{ marginLeft: '82px' }}>Timeline (click to jump)</div>
             <div className="flex">
-              <div className="flex-shrink-0" style={{ width: '82px' }}></div>
+              <div className="flex-shrink-0 flex items-center" style={{ width: '82px' }}>
+                <button disabled={trackIds.length>=MAX_MELODY_TRACKS||isPlaying} onClick={addTrack} title={trackIds.length>=MAX_MELODY_TRACKS?'Maximum 8 melodic tracks':isPlaying?'Stop playback to add a track':'Add a melodic track'} className="text-xs font-semibold border border-indigo-300 rounded px-1.5 py-1 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-40">+ Add track</button>
+              </div>
               <div ref={timelineStripRef} className="flex-1 flex border-2 border-gray-300 rounded overflow-x-auto hide-scrollbar">
                 {Array.from({ length: totalSteps }).map((_, idx) => {
                   const isActive = currentStep === idx;
@@ -6603,8 +6649,7 @@ const MusicSequencer = () => {
           )}
 
           <div data-testid="track-stack" className="border-2 border-gray-300 rounded-lg bg-white min-w-0">
-            {renderVoicePanel(1)}
-            {renderVoicePanel(2)}
+            {trackIds.map(renderVoicePanel)}
             {renderDrumPanel()}
           </div>
           
