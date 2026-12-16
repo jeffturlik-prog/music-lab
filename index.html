@@ -239,7 +239,7 @@ const PanicIcon = ({ size = 24 }) => (
 );
 
 // App version - update when creating new git tags
-const APP_VERSION = 'v21.1';
+const APP_VERSION = 'v21.2';
 
 
 // ---------- Master bus ----------
@@ -967,6 +967,26 @@ const playAggressiveDrum = (ctx, kit, drumIndex, dest, now) => {
 };
 
 const MAX_MELODY_TRACKS = 8;
+const MAX_MEASURES = 256;
+const DEFAULT_MEASURES = 16;
+const MAX_HISTORY = 31; // Initial state + the last 30 undoable edits.
+
+// History stores only occupied cells; avoid keeping dense, duplicated project grids for each edit.
+// Clone every occupied cell because some editing paths mutate rows in place.
+const packHistoryGrid = grid => grid.map(row => {
+  const cells = [];
+  for (let i=0;i<row.length;i++) if (row[i]) cells.push([i,typeof row[i]==='object'?{...row[i]}:row[i]]);
+  return {length:row.length,cells};
+});
+const unpackHistoryGrid = (packed,empty) => packed.map(({length,cells})=>{
+  const row=Array(length).fill(empty);
+  for(const [i,cell] of cells)row[i]=typeof cell==='object'?{...cell}:cell;
+  return row;
+});
+const packHistoryState=(tracks,drums,res)=>({
+  trackGrids:Object.fromEntries(Object.entries(tracks).map(([id,g])=>[id,packHistoryGrid(g)])),
+  drums:packHistoryGrid(drums),res
+});
 const trackInstrumentKey = t => t === 1 ? 'melodyInstrument' : t === 2 ? 'melody2Instrument' : 'melody'+t+'Instrument';
 const trackMixerKey = t => t === 1 ? 'melody' : 'melody'+t;
 const trackAccent = t => ['#6366f1','#0d9488','#a855f7','#2563eb','#db2777','#0891b2','#65a30d','#b45309'][t-1];
@@ -975,7 +995,7 @@ const MusicSequencer = () => {
   const [settings, setSettings] = useState({
     bpm: 120,
     timeSignature: '4/4',
-    measures: 4,
+    measures: DEFAULT_MEASURES,
     scale: 'chromatic',
     keyRoot: 'C',
     melodyInstrument: 'piano',
@@ -1004,6 +1024,21 @@ const MusicSequencer = () => {
   
   // Fold state - hides rows with no notes (like Ableton's Fold to Notes)
   
+  const [measureDraft,setMeasureDraft]=useState(null);
+  const pendingMeasureHistoryRef=useRef(null);
+  const commitMeasureDraft=()=>{
+    if(measureDraft!==null){
+      const parsed=parseInt(measureDraft,10);
+      if(Number.isFinite(parsed)){
+        const measures=Math.max(1,Math.min(MAX_MEASURES,parsed));
+        if(measures!==settings.measures){
+          pendingMeasureHistoryRef.current=measures;
+          setSettings(prev=>({...prev,measures}));
+        }
+      }
+      setMeasureDraft(null);
+    }
+  };
   const [showSettings, setShowSettings] = useState(false);
   const [showPresets, setShowPresets] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -1297,6 +1332,8 @@ const MusicSequencer = () => {
   const lastTrackRef = useRef('melody');
   lastTrackRef.current = lastTrack;
   // Playhead / insert marker: where playback starts and where pasted notes land
+  // The paste cursor advances independently; the playback anchor only moves on an explicit seek.
+  const playbackStartRef = useRef(0);
   const [cursorStep, setCursorStep] = useState(0);
   const cursorStepRef = useRef(0);
   cursorStepRef.current = cursorStep;
@@ -1456,13 +1493,7 @@ const MusicSequencer = () => {
   
   // Save initial state to history so first action is undoable
   useEffect(() => {
-    const initialSnapshot = {
-      melody: JSON.parse(JSON.stringify(voice1Grid)),
-      melody2: JSON.parse(JSON.stringify(voice2Grid)),
-      trackGrids: JSON.parse(JSON.stringify(trackGrids)),
-      drums: JSON.parse(JSON.stringify(drumGrid)),
-      res: gridResRef.current
-    };
+    const initialSnapshot = packHistoryState(trackGrids,drumGrid,gridResRef.current);
     historyRef.current = [initialSnapshot];
     historyIndexRef.current = 0;
     setHistoryLen(1);
@@ -1627,10 +1658,12 @@ const MusicSequencer = () => {
       currentStepRef.current = Math.min(Math.round(currentStepRef.current * ratio), totalSteps - 1);
       setCurrentStep(prev => Math.min(Math.round(prev * ratio), totalSteps - 1));
       setCursorStep(prev => Math.min(Math.round(prev * ratio), totalSteps - 1));
+      playbackStartRef.current=Math.min(Math.round(playbackStartRef.current*ratio),totalSteps-1);
       return;
     }
 
     const resizeVoice = (prev, hiddenRef) => {
+      if(prev?.[0]?.length===totalSteps)return prev;
       const newGrid = Array(MELODY_ROWS).fill(null).map(() => Array(totalSteps).fill(null));
       if (!prev || !prev[0]) return newGrid;
 
@@ -1692,6 +1725,7 @@ const MusicSequencer = () => {
     setTrackGrids(prev=>Object.fromEntries(Object.entries(prev).map(([id,g])=>[id,resizeVoice(g,hiddenTracks.current[id])])));
     
     setDrumGrid(prev => {
+      if(prev?.[0]?.length===totalSteps)return prev;
       const newGrid = Array(DRUM_ROWS).fill(null).map(() => Array(totalSteps).fill(false));
       if (!prev || !prev[0]) return newGrid;
       
@@ -1751,8 +1785,20 @@ const MusicSequencer = () => {
     });
     
     setCurrentStep(prev => Math.min(prev, totalSteps - 1));
+    setCursorStep(prev=>Math.min(prev,totalSteps-1));
+    playbackStartRef.current=Math.min(playbackStartRef.current,totalSteps-1);
+    currentStepRef.current=Math.min(currentStepRef.current,totalSteps-1);
   }, [settings.measures, settings.timeSignature, gridSubdivision, totalSteps]);
   
+  // Settings length edits are also undoable, once the resize effect has produced
+  // the new grids. Arrangement edits and history restores already have snapshots.
+  useEffect(()=>{
+    if(pendingMeasureHistoryRef.current!==settings.measures)return;
+    if(drumGrid[0]?.length!==totalSteps||Object.values(trackGrids).some(g=>g[0]?.length!==totalSteps))return;
+    pendingMeasureHistoryRef.current=null;
+    saveSnapshot(trackGrids[1],trackGrids[2],drumGrid,trackGrids);
+  },[settings.measures,totalSteps,trackGrids,drumGrid]);
+
   // Scale definitions
   const scales = {
     chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
@@ -2520,7 +2566,6 @@ const MusicSequencer = () => {
   }, [settings.drumKit, settings.drumDuck]);
   
   // History management - all reads from refs to avoid stale closures
-  const MAX_HISTORY = 11; // initial state + 10 undoable actions
   
   // newMelodyGrid is the voice being edited; otherVoice (optional) is the new state of the other voice
   const saveToHistory = useCallback((newMelodyGrid,newDrumGrid)=>{
@@ -2536,13 +2581,7 @@ const MusicSequencer = () => {
     const trimmed = h.slice(0, idx + 1);
     
     // Add new snapshot
-    trimmed.push({
-      melody: JSON.parse(JSON.stringify(v1)),
-      melody2: JSON.parse(JSON.stringify(v2)),
-      trackGrids: JSON.parse(JSON.stringify(all)),
-      drums: JSON.parse(JSON.stringify(newDrumGrid)),
-      res: gridResRef.current // resolution this snapshot was taken at
-    });
+    trimmed.push(packHistoryState(all,newDrumGrid,gridResRef.current));
     
     // Keep max entries
     if (trimmed.length > MAX_HISTORY) {
@@ -2562,29 +2601,24 @@ const MusicSequencer = () => {
   
   // Restore a history snapshot, converting it if the grid view changed since it was taken
   const restoreHistoryState = (state) => {
-    let m = JSON.parse(JSON.stringify(state.melody));
-    let m2 = state.melody2 ? JSON.parse(JSON.stringify(state.melody2)) : m.map(r => r.map(() => null));
-    let d = JSON.parse(JSON.stringify(state.drums));
-    const res = state.res || gridResRef.current;
-    const cur = gridResRef.current;
-    if (res !== cur && m[0]) {
-      const cols = Math.round(m[0].length * cur / res);
-      m = remapMelodyGrid(m, res, cur, cols);
-      m2 = remapMelodyGrid(m2, res, cur, cols);
-      d = remapDrumGrid(d, res, cur, cols);
+    let all=Object.fromEntries(Object.entries(state.trackGrids).map(([id,g])=>[id,unpackHistoryGrid(g,null)]));
+    let d=unpackHistoryGrid(state.drums,false);
+    const res=state.res||gridResRef.current,cur=gridResRef.current;
+    const cols=Math.max(1,Math.round(all[1][0].length*cur/res));
+    if(res!==cur){
+      all=Object.fromEntries(Object.entries(all).map(([id,g])=>[id,remapMelodyGrid(g,res,cur,cols)]));
+      d=remapDrumGrid(d,res,cur,cols);
     }
-    let all=state.trackGrids?JSON.parse(JSON.stringify(state.trackGrids)):{1:m,2:m2};
-    if(res!==cur)all=Object.fromEntries(Object.entries(all).map(([id,g])=>[id,remapMelodyGrid(g,res,cur,m[0].length)]));
-    all[1]=m;all[2]=m2;
     // Undo note edits without silently deleting lanes added later.
-    for(const id of Object.keys(trackGridsRef.current))if(!all[id])all[id]=Array.from({length:MELODY_ROWS},()=>Array(m[0].length).fill(null));
+    for(const id of Object.keys(trackGridsRef.current))if(!all[id])all[id]=Array.from({length:MELODY_ROWS},()=>Array(cols).fill(null));
     setTrackGrids(all);
     setDrumGrid(d);
     // Undo/redo can add or remove whole measures, so keep the measure count in step
-    if (m[0]) {
-      const newMeasures = Math.round(m[0].length / stepsPerMeasureRef.current);
-      if (newMeasures >= 1 && newMeasures <= 64) {
+    if (all[1][0]) {
+      const newMeasures = Math.round(cols / stepsPerMeasureRef.current);
+      if (newMeasures >= 1 && newMeasures <= MAX_MEASURES) {
         setSettings(prev => prev.measures === newMeasures ? prev : { ...prev, measures: newMeasures });
+        setPhraseSel(prev=>prev&&prev.start<=newMeasures?{anchor:Math.min(prev.anchor,newMeasures),start:prev.start,end:Math.min(prev.end,newMeasures)}:null);
       }
     }
   };
@@ -3052,7 +3086,7 @@ const MusicSequencer = () => {
       }
       // Move the marker to the end of the pasted block so repeated pastes chain
       const next = base + clip.span;
-      if (next < totalSteps) placePlayhead(next);
+      if (next < totalSteps) advancePasteCursor(next);
     };
     
     const mod = e.ctrlKey || e.metaKey;
@@ -3560,6 +3594,10 @@ const MusicSequencer = () => {
     }
     try { await ensureSelectedSamples(); } catch (e) { alert(e.message); return; }
     if (token !== transportTokenRef.current) return;
+    const start=Math.max(0,Math.min(playbackStartRef.current,totalSteps-1));
+    playbackStartRef.current=start;
+    currentStepRef.current=start;
+    setCurrentStep(start);
     setIsPlaying(true);
     // Auto-scroll to notes when play is pressed
     trackIds.forEach(t=>scrollToNotes(trackGridsRef.current[t],t));
@@ -3575,22 +3613,28 @@ const MusicSequencer = () => {
     midiFinishRef.current?.();
     silencePlayback();
     setIsPlaying(false);
-    // Return to the playhead marker (start of song unless one was placed)
-    setCurrentStep(cursorStepRef.current);
-    currentStepRef.current = cursorStepRef.current;
+    // Return to the last intentional playback start; preserve the independent paste cursor.
+    setCurrentStep(playbackStartRef.current);
+    currentStepRef.current=playbackStartRef.current;
   };
   
   const handleRewind = () => {
-    handleStop(); cursorStepRef.current=0;
+    handleStop(); cursorStepRef.current=0;playbackStartRef.current=0;
     setCursorStep(0); setCurrentStep(0); currentStepRef.current=0;
   };
-  // Put the playhead / insert marker at a step (used by shift+click in any grid)
+  // Explicit seeks (timeline click / Shift+click) set both positions.
   const placePlayhead = (col) => {
-    const c = Math.max(0, Math.min(col, totalSteps - 1));
-    setCursorStep(c);
-    cursorStepRef.current = c;
+    const c=Math.max(0,Math.min(col,totalSteps-1));
+    playbackStartRef.current=c;
+    advancePasteCursor(c);
     setCurrentStep(c);
-    currentStepRef.current = c;
+    currentStepRef.current=c;
+  };
+  // Repeated paste advances the blue editing marker without changing the playback start.
+  const advancePasteCursor = col => {
+    const c=Math.max(0,Math.min(col,totalSteps-1));
+    cursorStepRef.current=c;
+    setCursorStep(c);
   };
   
   // Web MIDI: beat-relative timing metadata remains in the normal project grids.
@@ -3761,6 +3805,7 @@ const MusicSequencer = () => {
         }
       }, 10);
       
+      playbackStartRef.current=nextStep;
       return nextStep;
     });
   };
@@ -3791,6 +3836,7 @@ const MusicSequencer = () => {
         }
       }, 10);
       
+      playbackStartRef.current=prevStep;
       return prevStep;
     });
   };
@@ -3899,9 +3945,9 @@ const MusicSequencer = () => {
   };
   
   const handleInsertMeasure = () => {
-    const count = Math.min(insertMeasureCount, 64 - settings.measures);
+    const count = Math.min(insertMeasureCount, MAX_MEASURES - settings.measures);
     if (count <= 0) {
-      alert("Maximum 64 measures!");
+      alert(`Maximum ${MAX_MEASURES} measures!`);
       return;
     }
     
@@ -3980,8 +4026,8 @@ const MusicSequencer = () => {
   
   // Duplicate a specific measure
   const handleDuplicateMeasure = (measureNum) => {
-    if (settings.measures >= 64) {
-      alert("Maximum 64 measures!");
+    if (settings.measures >= MAX_MEASURES) {
+      alert(`Maximum ${MAX_MEASURES} measures!`);
       return;
     }
     
@@ -4019,16 +4065,15 @@ const MusicSequencer = () => {
   // The selection may include the empty "new measure" slot after the last measure (a paste target that creates measures automatically)
   useEffect(() => {
     if (!phraseSel) return;
-    if (phraseSel.start > settings.measures + 1) setPhraseSel(null);
+    if (phraseSel.start > settings.measures) setPhraseSel(null);
     else if (phraseSel.end > settings.measures && phraseSel.start <= settings.measures) setPhraseSel(sel => sel && ({ ...sel, end: settings.measures }));
   }, [settings.measures]); // eslint-disable-line react-hooks/exhaustive-deps
   
   const handlePhraseClick = (measureNum, e) => {
     setSelectedMelodyNotes(new Set());
     setSelectedDrumNotes(new Set());
-    if (measureNum > settings.measures) {
-      setPhraseSel({ anchor: measureNum, start: measureNum, end: measureNum }); // the empty slot after the song
-    } else if (e.shiftKey && phraseSel && phraseSel.start <= settings.measures) {
+    if (measureNum > settings.measures) return;
+    if (e.shiftKey && phraseSel && phraseSel.start <= settings.measures) {
       const a = phraseSel.anchor;
       setPhraseSel({ anchor: a, start: Math.min(a, measureNum), end: Math.max(a, measureNum) });
     } else if (phraseSel && phraseSel.start === measureNum && phraseSel.end === measureNum) {
@@ -4110,6 +4155,16 @@ const MusicSequencer = () => {
     saveSnapshot(v1, v2, d,all);
   };
   
+  const appendOneMeasure=()=>{
+    if(settings.measures>=MAX_MEASURES)return;
+    const all=mapTracks(g=>g.map(row=>row.concat(Array(stepsPerMeasure).fill(null))));
+    const d=drumGrid.map(row=>row.concat(Array(stepsPerMeasure).fill(false)));
+    const measure=settings.measures+1;
+    commitArrangement(all[1],all[2],d,measure,all);
+    setSelectedMelodyNotes(new Set());setSelectedDrumNotes(new Set());
+    // The new blank bar is ready for a separate explicit Paste or other arrangement operation.
+    setPhraseSel({anchor:measure,start:measure,end:measure});
+  };
   const handlePhraseCopy = () => {
     if (!selectionHasContent()) return false;
     const { n, from, to } = phraseRange();
@@ -4144,14 +4199,14 @@ const MusicSequencer = () => {
     let newMeasures = settings.measures;
     
     if (phrasePasteMode === 'insert') {
-      if (newMeasures + n > 64) { alert("Maximum 64 measures!"); return; }
+      if (newMeasures + n > MAX_MEASURES) { alert(`Maximum ${MAX_MEASURES} measures!`); return; }
       v1 = insertMelodyRange(v1, t, c1 || emptyMel(cols));
       v2 = insertMelodyRange(v2, t, c2 || emptyMel(cols));
       d = insertDrumRange(d, t, cd || emptyDrm(cols));
       newMeasures += n;
     } else {
       const needed = startIdx + n;
-      if (needed > 64) { alert("Maximum 64 measures!"); return; }
+      if (needed > MAX_MEASURES) { alert(`Maximum ${MAX_MEASURES} measures!`); return; }
       if (needed > newMeasures) {
         const extra = (needed - newMeasures) * stepsPerMeasure;
         v1 = v1.map(row => [...row, ...Array(extra).fill(null)]);
@@ -4178,7 +4233,7 @@ const MusicSequencer = () => {
   const handlePhraseDuplicate = () => {
     if (!selectionHasContent()) return;
     const { n, from, to } = phraseRange();
-    if (settings.measures + n > 64) { alert("Maximum 64 measures!"); return; }
+    if (settings.measures + n > MAX_MEASURES) { alert(`Maximum ${MAX_MEASURES} measures!`); return; }
     const v1 = insertMelodyRange(voice1Grid, to, arrTracks.v1 ? sliceMelodyRange(voice1Grid, from, to) : emptyMel(to - from));
     const v2 = insertMelodyRange(voice2Grid, to, arrTracks.v2 ? sliceMelodyRange(voice2Grid, from, to) : emptyMel(to - from));
     const d = insertDrumRange(drumGrid, to, arrTracks.d ? sliceDrumRange(drumGrid, from, to) : emptyDrm(to - from));
@@ -4275,8 +4330,8 @@ const MusicSequencer = () => {
     
     if (isDupe) {
       // Duplicate then move to target position
-      if (settings.measures >= 64) {
-        alert("Maximum 64 measures!");
+      if (settings.measures >= MAX_MEASURES) {
+        alert(`Maximum ${MAX_MEASURES} measures!`);
         setDraggingMeasure(null);
         setDragOverMeasure(null);
         return;
@@ -4549,7 +4604,7 @@ const MusicSequencer = () => {
   // Save/Load
   const songTitle = () => projectName.trim() || 'My Song';
   const songFilename = () => songTitle().replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/[. ]+$/,'') || 'My Song';
-  const handleSave = () => {
+  const handleSave = async () => {
     const project = {
       v: 3, // Version 3 includes additional tracks
       name: songTitle(),
@@ -4564,14 +4619,38 @@ const MusicSequencer = () => {
       mixer: mixer
     };
     
-    const jsonString = JSON.stringify(project, null, 2);
-    const blob = new Blob([jsonString], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${songFilename()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename=`${songFilename()}.json`;
+    let handle=null;
+    if(typeof window.showSaveFilePicker==='function'){
+      try{
+        handle=await window.showSaveFilePicker({
+          suggestedName:filename,
+          id:'music-lab-project',
+          types:[{description:'JT Music Sequencer project',accept:{'application/json':['.json']}}]
+        });
+      }catch(error){
+        if(error?.name==='AbortError')return; // user canceled: no download
+        if(error?.name!=='SecurityError'&&error?.name!=='NotSupportedError'){
+          alert('Could not open Save As: '+(error?.message||error));return;
+        }
+        showToast('Save dialog unavailable; using browser download');
+      }
+    }
+    const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});
+    if(handle){
+      try{
+        const writable=await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        showToast('Project saved');
+      }catch(error){alert('Could not save project: '+(error?.message||error));}
+      return;
+    }
+    // Fallback for Safari, Firefox, or environments without the file picker.
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=filename;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
 
   const loadTrackGrids=project=>{
@@ -4592,19 +4671,17 @@ const MusicSequencer = () => {
       reader.onload = (e) => {
         try {
           // Stop playback first to avoid stale scheduler issues
-          setIsPlaying(false);
+          handleStop();
           setCurrentStep(0);
           setCursorStep(0);
-          currentStepRef.current = 0;
+          currentStepRef.current=0;cursorStepRef.current=0;playbackStartRef.current=0;
           
           const rawData = JSON.parse(e.target.result);
           const project = migrateData(rawData);
-          setProjectName(project.name || 'My Song');
+          setProjectName(project.name || 'My Song');setMeasureDraft(null);pendingMeasureHistoryRef.current=null;
           activeVoiceRef.current = 1;
           setActiveVoice(1);
-          if (project.melody) {
-            loadTrackGrids(project);
-          }
+          const loadedTracks=project.melody?loadTrackGrids(project):trackGridsRef.current;
           if (project.drums) setDrumGrid(project.drums);
           
           // Handle settings - remove rootNote if present (backwards compatibility)
@@ -4619,7 +4696,7 @@ const MusicSequencer = () => {
           applyProjectSubdivision(project);
           canonRef.current = null;
           setMixer({ melody: 1, melody2: 1, kick: 1, snare: 1, hihat: 1, ...project.mixer });
-          historyRef.current=[];historyIndexRef.current=-1;saveSnapshot(trackGridsRef.current[1],trackGridsRef.current[2],project.drums||drumGridRef.current);
+          historyRef.current=[];historyIndexRef.current=-1;saveSnapshot(loadedTracks[1],loadedTracks[2],project.drums||drumGridRef.current,loadedTracks);
         } catch (error) {
           alert('Error loading project file: ' + error.message);
         }
@@ -4642,18 +4719,16 @@ const MusicSequencer = () => {
   // Load preset (embedded data - works offline)
   const handleLoadPreset = (preset) => {
     // Stop playback first to avoid stale scheduler issues
-    setIsPlaying(false);
+    handleStop();
     setCurrentStep(0);
     setCursorStep(0);
-    currentStepRef.current = 0;
+    currentStepRef.current=0;cursorStepRef.current=0;playbackStartRef.current=0;
     
     const project = migrateData(preset.data);
-    setProjectName(project.name || preset.name);
+    setProjectName(project.name || preset.name);setMeasureDraft(null);pendingMeasureHistoryRef.current=null;
     activeVoiceRef.current = 1;
     setActiveVoice(1);
-    if (project.melody) {
-      loadTrackGrids(project);
-    }
+    const loadedTracks=project.melody?loadTrackGrids(project):trackGridsRef.current;
     if (project.drums) setDrumGrid(project.drums);
     
     // Handle settings - remove rootNote if present (backwards compatibility)
@@ -4671,10 +4746,7 @@ const MusicSequencer = () => {
     setShowPresets(false);
     setMixer({melody:1,melody2:1,kick:1,snare:1,hihat:1,...project.mixer});
     historyRef.current=[];historyIndexRef.current=-1;
-    if (project.melody && project.drums) {
-      const lm = ensureGridRows(project.melody);
-      saveSnapshot(lm, project.melody2 ? ensureGridRows(project.melody2) : lm.map(r => r.map(() => null)), project.drums);
-    }
+    saveSnapshot(loadedTracks[1],loadedTracks[2],project.drums||drumGridRef.current,loadedTracks);
 
     // Auto-scroll to where the notes are (longer timeout for DOM to update)
     setTimeout(() => {
@@ -6103,9 +6175,12 @@ const MusicSequencer = () => {
                 <input
                   type="number"
                   min="1"
-                  max="64"
-                  value={settings.measures}
-                  onChange={(e) => setSettings({...settings, measures: Math.min(64, parseInt(e.target.value) || 4)})}
+                  max={MAX_MEASURES}
+                  aria-label="Number of measures"
+                  value={measureDraft??settings.measures}
+                  onChange={e=>setMeasureDraft(e.target.value)}
+                  onBlur={commitMeasureDraft}
+                  onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}}}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
@@ -6239,15 +6314,15 @@ const MusicSequencer = () => {
                     <li><strong>▶ arrow</strong> collapses a track into a slim lane showing its notes; click the lane to expand.</li>
                     <li><strong>M</strong> mutes and <strong>S</strong> solos a track. Each track has its own volume and reverb controls. Arm a track to enable laptop keys; press Play to record.</li>
                     <li>Insert / Duplicate / Delete of measures moves all tracks together so they stay aligned.</li>
-                    <li><strong>Shift</strong> = select tool: drag a box around notes (any track). Shift+click an empty cell to place the playhead - playback and paste start there; Stop returns to it.</li>
-                    <li><strong>Ctrl/⌘ + C / X / V / D</strong> copy, cut, paste (at the playhead), duplicate. <strong>Ctrl/⌘+A</strong> selects all in the track you're editing. <strong>Delete</strong> removes the selection.</li>
+                    <li><strong>Shift</strong> = select tool: drag a box around notes (any track). Shift+click an empty cell (or click the timeline) to set playback and paste positions. Pasting advances the blue edit marker; Space starts from the last playback start. Stop returns playback to that start.</li>
+                    <li><strong>Ctrl/⌘ + C / X / V / D</strong> copy, cut, paste (at the blue edit marker), duplicate. <strong>Ctrl/⌘+A</strong> selects all in the track you're editing. <strong>Delete</strong> removes the selection.</li>
                     <li>Solo silences every other track, drums included.</li>
                   </ul>
                 </div>
                 <div>
-                  <h3 className="font-bold text-indigo-600 mb-2">📏 Arrangement (up to 64 measures)</h3>
+                  <h3 className="font-bold text-indigo-600 mb-2">📏 Arrangement (up to {MAX_MEASURES} measures)</h3>
                   <ul className="list-disc list-inside space-y-1">
-                    <li><strong>Insert Measures</strong> - Add 1 or more empty measures at any position</li>
+                    <li><strong>+ Add measure</strong> - Append one empty measure; Insert Measures adds one or more at any position.</li>
                     <li><strong>Delete Measure</strong> - Remove a specific measure</li>
                     <li><strong>Move Measure</strong> - Reorder measures via dialog or drag-and-drop</li>
                     <li><strong>Duplicate Measure</strong> - Copy a measure (or <strong>Alt+drag</strong> in the Arrangement)</li>
@@ -6353,12 +6428,12 @@ const MusicSequencer = () => {
                 <input
                   type="number"
                   min="1"
-                  max={64 - settings.measures}
+                  max={MAX_MEASURES - settings.measures}
                   value={insertMeasureCount}
-                  onChange={(e) => setInsertMeasureCount(Math.max(1, Math.min(64 - settings.measures, parseInt(e.target.value) || 1)))}
+                  onChange={(e) => setInsertMeasureCount(Math.max(1, Math.min(MAX_MEASURES - settings.measures, parseInt(e.target.value) || 1)))}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                 />
-                <p className="text-xs text-gray-500 mt-1">Current: {settings.measures} / Max: 64 (can add up to {64 - settings.measures})</p>
+                <p className="text-xs text-gray-500 mt-1">Current: {settings.measures} / Max: {MAX_MEASURES} (can add up to {MAX_MEASURES - settings.measures})</p>
               </div>
               <div className="mb-4">
                 <label className="block text-sm font-semibold text-gray-700 mb-2">Insert at position:</label>
@@ -6376,7 +6451,7 @@ const MusicSequencer = () => {
               </div>
               <div className="flex gap-3">
                 <button onClick={() => setShowInsertMeasure(false)} className="flex-1 px-4 py-2 bg-gray-200 text-gray-800 rounded-lg font-semibold hover:bg-gray-300">Cancel</button>
-                <button onClick={handleInsertMeasure} disabled={settings.measures >= 64} className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 disabled:opacity-50">
+                <button onClick={handleInsertMeasure} disabled={settings.measures >= MAX_MEASURES} className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 disabled:opacity-50">
                   Insert {insertMeasureCount > 1 ? `${insertMeasureCount} Measures` : '1 Measure'}
                 </button>
               </div>
@@ -6550,21 +6625,13 @@ const MusicSequencer = () => {
                         </div>
                       );
                     })}
-                    {/* Empty slot after the last measure: select it and paste/duplicate - measures are added automatically */}
-                    {settings.measures < 64 && (() => {
-                      const ghostNum = settings.measures + 1;
-                      const ghostSel = !!phraseSel && phraseSel.start === ghostNum;
-                      return (
-                        <div
-                          onClick={(e) => { e.stopPropagation(); handlePhraseClick(ghostNum, e); }}
-                          className={`flex-shrink-0 rounded-lg border-2 border-dashed flex items-center justify-center px-2 py-1.5 cursor-pointer select-none text-sm transition-all ${ghostSel ? 'border-indigo-600 bg-indigo-100 text-indigo-700 ring-2 ring-indigo-400' : 'border-gray-300 bg-white text-gray-400 hover:border-indigo-300 hover:text-indigo-500'}`}
-                          style={{ width: `${stepsPerMeasure * 14 * zoom - 4}px`, minWidth: '100px' }}
-                          title="Select this empty spot, then paste - the measures you need are added automatically"
-                        >
-                          {ghostSel ? 'Paste here' : '＋ new measure'}
-                        </div>
-                      );
-                    })()}
+                    {settings.measures < MAX_MEASURES && <button
+                      onClick={e=>{e.stopPropagation();appendOneMeasure();}}
+                      aria-label="Add one measure"
+                      className="flex-shrink-0 rounded-lg border-2 border-dashed flex items-center justify-center px-2 py-1.5 cursor-pointer select-none text-sm border-gray-300 bg-white text-gray-600 hover:border-indigo-300 hover:text-indigo-600"
+                      style={{width:`${stepsPerMeasure*14*zoom-4}px`,minWidth:'100px'}}
+                      title="Append exactly one empty measure"
+                    >+ Add measure</button>}
                     <div className="flex-shrink-0" style={{ width: 'var(--vscroll, 0px)' }} />
                   </div>
                 </div>
